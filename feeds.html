@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Orb: real feeds</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#f4efe4;color:#27313f;font:13px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif}
+#top{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #d9d2c2;background:#efe9db}
+#top b{margin-right:8px}#top a{margin-left:auto;color:#27608a}
+button{font:inherit;color:#27313f;background:#fbf8f0;border:1px solid #c9c0ac;border-radius:5px;padding:4px 10px;cursor:pointer}button.on{background:#27313f;color:#fff;border-color:#27313f}
+#grid{display:grid;height:calc(100% - 44px)}#grid.n1{grid-template-columns:1fr}#grid.n2{grid-template-columns:1fr 1fr}#grid.n3{grid-template-columns:1fr 1fr 1fr}
+.pn{position:relative;min-width:0;min-height:0;border-right:1px solid #d9d2c2;overflow:hidden}.pn canvas{position:absolute;inset:0;width:100%;height:100%}
+.hd{position:absolute;left:10px;top:8px;right:10px;pointer-events:none}.hd .t{font-weight:700;font-size:15px}.chip{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;color:#fff}
+.live{background:#1f9d55}.stale{background:#b7791f}.nc{background:#8a8f98}.demo{background:#6b5fb5}
+.hd .m{margin-top:3px;color:#5b6677;font:11px ui-monospace,Menlo,monospace;white-space:pre-line}
+</style></head><body>
+<div id="top"><b>Orb dots, real feeds</b><span id="pick"></span><a href="index.html">dashboard</a></div>
+<div id="grid" class="n3"></div>
+<script type="module" src="feeds.js"></script></body></html>

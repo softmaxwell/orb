@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orb-feed.schema.json",
+  "title": "Orb feed (schema 1)",
+  "description": "One JSON file per source (feeds/<source>.json), rewritten atomically by an exporter every few seconds. Privacy rule: NEVER any text content (prompts, tool output, file contents, paths). Only kinds, sizes, timings, short tool names and hashes.",
+  "type": "object",
+  "required": ["schema", "source", "status", "generated", "events"],
+  "properties": {
+    "schema": { "const": 1, "description": "Schema version. Always 1 today." },
+    "source": { "enum": ["session", "hub", "play", "demo"], "description": "Panel key. The file name must be <source>.json. The Orb only knows these four today." },
+    "label": { "type": "string", "maxLength": 80, "description": "Human label for the panel (no secrets)." },
+    "status": { "enum": ["live", "not_connected"], "description": "not_connected shows the honest 'not connected' chip and plays nothing." },
+    "generated": { "type": "number", "minimum": 0, "description": "Epoch SECONDS (float ok) when the exporter wrote this file. Drives the live/stale chip: stale if now - generated exceeds 25 s (session) / 150 s (hub) / 180 s (play)." },
+    "ctx": {
+      "type": "object",
+      "required": ["tokens"],
+      "properties": {
+        "tokens": { "type": "number", "minimum": 0, "description": "Total tokens currently resident in the model context (input + cache read + cache creation). Capped at 2,000,000 by the Orb. Sets the size of the resident ball of dots (changes of 500+ tokens are applied)." },
+        "read_share": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the context that is read (tool results / inputs) rather than written (model output). Exporters clamp to 0.15..0.9. Default 0.7 if absent." },
+        "t": { "type": "number", "minimum": 0, "description": "Epoch seconds the context size was measured." },
+        "basis": { "type": "string", "maxLength": 200, "description": "How tokens was obtained. Text containing the word ESTIMATE makes the Orb print an 'estimate' warning line." }
+      },
+      "additionalProperties": false
+    },
+    "last_event": {
+      "description": "The newest event, repeated so the label can say 'last real event ... N min ago' when the window is empty. May be null.",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "required": ["t_start", "dur_s", "kind", "tokens"], "properties": { "t_start": { "type": "number" }, "dur_s": { "type": "number" }, "kind": { "$ref": "#/$defs/kind" }, "tokens": { "type": "number" }, "label": { "type": "string" } } }
+      ]
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 400,
+      "description": "Rolling window: only events that ended in the last ~600 s (ORB_WINDOW_S), oldest first, at most 400. Re-send the whole window each write; the Orb de-duplicates by id.",
+      "items": { "$ref": "#/$defs/event" }
+    },
+    "needs": { "type": "array", "items": { "type": "string" }, "description": "Optional, for not_connected feeds: what is missing. Shown to humans only." },
+    "note": { "type": "string", "maxLength": 200 }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "kind": { "enum": ["read", "think", "write", "context"] },
+    "event": {
+      "type": "object",
+      "required": ["id", "source", "t_start", "dur_s", "kind", "tokens"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Stable unique id of this event across polls (same event = same id every time). An unseen id is played once on arrival; a reused id is ignored." },
+        "source": { "enum": ["session", "hub", "play", "demo"], "description": "Same as the file's source." },
+        "t_start": { "type": "number", "minimum": 0, "description": "Epoch SECONDS (float) the event started." },
+        "dur_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600, "description": "Duration in SECONDS. Exporters use a 0.4 s minimum. This is how long the Orb animates the event." },
+        "kind": { "$ref": "#/$defs/kind", "description": "read = radial swell + cyan tokens at the tip; think = spin, no dots; write = spin + magenta tokens; context = accepted by the schema but NOT played (the ctx object drives the resident ball)." },
+        "tokens": { "type": "number", "minimum": 0, "description": "Size of the event in tokens (approximate is fine; exporters use chars/4). Drives crest height and dot count." },
+        "label": { "type": "string", "maxLength": 14, "pattern": "^[A-Za-z0-9_:. -]*$", "description": "SHORT tool name only (Read, Edit, Bash, Grep, mcp, think...). Never a path, command, or any content." },
+        "subj": { "type": "string", "pattern": "^[0-9a-f]{1,12}$", "description": "Optional subject fingerprint: a hash of WHAT was touched (e.g. the file path), never the thing itself. Same subject = same hash. The Orb parses it as hex and uses it to tilt the attention axis, so events on the same subject land in the same place. Use lowercase hex, up to 8 digits." }
+      },
+      "additionalProperties": true
+    }
+  }
+}

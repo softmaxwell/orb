@@ -1,0 +1,103 @@
+{
+ "schema": 1,
+ "source": "session",
+ "label": "sample: read burst",
+ "status": "live",
+ "generated": 1794500120.0,
+ "ctx": {
+  "tokens": 180000,
+  "read_share": 0.85,
+  "t": 1794500100.0,
+  "basis": "sample"
+ },
+ "last_event": {
+  "t_start": 1794500010.5,
+  "dur_s": 1.9,
+  "kind": "read",
+  "tokens": 5200,
+  "label": "WebFetch"
+ },
+ "events": [
+  {
+   "id": "r0",
+   "source": "session",
+   "t_start": 1794500000.0,
+   "dur_s": 1.2,
+   "kind": "read",
+   "tokens": 900,
+   "label": "Read",
+   "subj": "a1b2c3d4"
+  },
+  {
+   "id": "r1",
+   "source": "session",
+   "t_start": 1794500001.5,
+   "dur_s": 1.3,
+   "kind": "read",
+   "tokens": 2400,
+   "label": "Grep",
+   "subj": "a1b2c3d4"
+  },
+  {
+   "id": "r2",
+   "source": "session",
+   "t_start": 1794500003.0,
+   "dur_s": 1.4,
+   "kind": "read",
+   "tokens": 6000,
+   "label": "Read",
+   "subj": "9f8e7d6c"
+  },
+  {
+   "id": "r3",
+   "source": "session",
+   "t_start": 1794500004.5,
+   "dur_s": 1.5,
+   "kind": "read",
+   "tokens": 1500,
+   "label": "Glob",
+   "subj": "9f8e7d6c"
+  },
+  {
+   "id": "r4",
+   "source": "session",
+   "t_start": 1794500006.0,
+   "dur_s": 1.6,
+   "kind": "read",
+   "tokens": 12000,
+   "label": "Read",
+   "subj": "c0ffee01"
+  },
+  {
+   "id": "r5",
+   "source": "session",
+   "t_start": 1794500007.5,
+   "dur_s": 1.7,
+   "kind": "read",
+   "tokens": 3000,
+   "label": "Bash",
+   "subj": "c0ffee01"
+  },
+  {
+   "id": "r6",
+   "source": "session",
+   "t_start": 1794500009.0,
+   "dur_s": 1.8,
+   "kind": "read",
+   "tokens": 800,
+   "label": "Read",
+   "subj": "a1b2c3d4"
+  },
+  {
+   "id": "r7",
+   "source": "session",
+   "t_start": 1794500010.5,
+   "dur_s": 1.9,
+   "kind": "read",
+   "tokens": 5200,
+   "label": "WebFetch",
+   "subj": "1234abcd"
+  }
+ ],
+ "note": "sample feed: kinds, sizes and timings only; no text"
+}

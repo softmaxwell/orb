@@ -1,0 +1,100 @@
+{
+ "schema": 1,
+ "source": "session",
+ "label": "sample: think + write session",
+ "status": "live",
+ "generated": 1794500120.0,
+ "ctx": {
+  "tokens": 96000,
+  "read_share": 0.55,
+  "t": 1794500100.0,
+  "basis": "sample"
+ },
+ "last_event": {
+  "t_start": 1794500024.0,
+  "dur_s": 1.0,
+  "kind": "write",
+  "tokens": 300,
+  "label": "Bash"
+ },
+ "events": [
+  {
+   "id": "t1",
+   "source": "session",
+   "t_start": 1794500000.0,
+   "dur_s": 3.2,
+   "kind": "think",
+   "tokens": 260,
+   "label": "think"
+  },
+  {
+   "id": "r1",
+   "source": "session",
+   "t_start": 1794500003.6,
+   "dur_s": 1.4,
+   "kind": "read",
+   "tokens": 3100,
+   "label": "Read",
+   "subj": "5e5e5e01"
+  },
+  {
+   "id": "t2",
+   "source": "session",
+   "t_start": 1794500005.2,
+   "dur_s": 6.0,
+   "kind": "think",
+   "tokens": 480,
+   "label": "think"
+  },
+  {
+   "id": "w1",
+   "source": "session",
+   "t_start": 1794500011.5,
+   "dur_s": 2.1,
+   "kind": "write",
+   "tokens": 1400,
+   "label": "Edit",
+   "subj": "5e5e5e01"
+  },
+  {
+   "id": "r2",
+   "source": "session",
+   "t_start": 1794500014.0,
+   "dur_s": 2.8,
+   "kind": "read",
+   "tokens": 5200,
+   "label": "Bash",
+   "subj": "77aa0042"
+  },
+  {
+   "id": "t3",
+   "source": "session",
+   "t_start": 1794500017.0,
+   "dur_s": 2.5,
+   "kind": "think",
+   "tokens": 200,
+   "label": "think"
+  },
+  {
+   "id": "w2",
+   "source": "session",
+   "t_start": 1794500019.6,
+   "dur_s": 4.0,
+   "kind": "write",
+   "tokens": 2600,
+   "label": "Write",
+   "subj": "77aa0042"
+  },
+  {
+   "id": "w3",
+   "source": "session",
+   "t_start": 1794500024.0,
+   "dur_s": 1.0,
+   "kind": "write",
+   "tokens": 300,
+   "label": "Bash",
+   "subj": "77aa0042"
+  }
+ ],
+ "note": "sample feed: kinds, sizes and timings only; no text"
+}

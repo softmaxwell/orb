@@ -1,0 +1,44 @@
+{
+ "owner-1111": {
+  "note": "Author's tuned look (2026-11-11). Same as the defaults. Paste as URL hash: index.html#<encodeURIComponent(JSON)>",
+  "params": {
+   "readRate": 2672,
+   "writeRate": 3696,
+   "period": 11,
+   "NR": 19432,
+   "NW": 15038,
+   "crestH": 1.7,
+   "crestLife": 1.8,
+   "tokSens": 3.6,
+   "visc": 2.05,
+   "reach": 0.79,
+   "coreDepth": 0.31,
+   "tMantle": 0.33,
+   "tCrust": 0.26,
+   "gCore": 2,
+   "wspeed": 0.95,
+   "size": 1.2,
+   "gfGravity": 1,
+   "gfFriend": 0.056,
+   "gfEnemy": 0.012,
+   "bg": "#292929",
+   "kView": 4,
+   "camD": 3.2,
+   "side": 1,
+   "zoom": 0.5308,
+   "tilt": -35.43,
+   "yaw": -149.64,
+   "roll": 137.27
+  }
+ },
+ "demo-feed": {
+  "note": "Demo-only traffic params (the generated demo feed; ignored by real feeds)",
+  "params": {
+   "readRate": 2672,
+   "writeRate": 3696,
+   "period": 11,
+   "NR": 19432,
+   "NW": 15038
+  }
+ }
+}

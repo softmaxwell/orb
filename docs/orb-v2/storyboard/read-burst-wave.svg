@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" font-family="Helvetica, Arial, sans-serif">
+  <!-- Maxwell's Orb: a 20k-token READ burst in four panels (storyboard 02, frames F1, F3, F5, F6). Side view; the chain turns counter-clockwise; the tip is at 3 o'clock. -->
+  <rect width="1200" height="380" fill="#0b0d12"/>
+  <defs>
+    <pattern id="d" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#3ddfff" opacity="0.75"/></pattern>
+    <pattern id="dense" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.3" fill="#3ddfff" opacity="1"/></pattern>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#3ddfff"/></marker>
+  </defs>
+
+  <!-- panel 1: F1 t=0.00 the fountain begins -->
+  <g transform="translate(0,0)">
+    <text x="20" y="28" fill="#e8e8ee" font-size="14">F1  t = 0.00 s: the read lands; a stream of dots is born OUTSIDE the tip, flying in</text>
+    <circle cx="150" cy="210" r="110" fill="url(#d)"/>
+    <circle cx="150" cy="210" r="110" fill="none" stroke="#3a4050" stroke-width="1"/>
+    <!-- chain -->
+    <polyline points="150,210 190,210 215,195 235,180 250,172 260,165" fill="none" stroke="#ffb347" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="260" cy="165" r="5" fill="#ff00dc"/>
+    <!-- fountain: individual dots outside the ball, moving in -->
+    <g fill="#3ddfff">
+      <circle cx="282" cy="156" r="1.8"/><circle cx="290" cy="152" r="1.8"/><circle cx="286" cy="162" r="1.8"/><circle cx="296" cy="158" r="1.8"/>
+      <circle cx="303" cy="150" r="1.8"/><circle cx="300" cy="165" r="1.8"/><circle cx="308" cy="160" r="1.8"/><circle cx="276" cy="166" r="1.8"/>
+    </g>
+    <line x1="310" y1="157" x2="272" y2="163" stroke="#3ddfff" stroke-width="1.5" marker-end="url(#a)"/>
+    <text x="270" y="140" fill="#9aa0b0" font-size="11">v0 = 2.0 R/s inward + tip velocity</text>
+    <text x="20" y="352" fill="#9aa0b0" font-size="11">167 particles / frame for 2 s. Nothing in the ball has reacted yet.</text>
+  </g>
+
+  <!-- panel 2: F3 t=0.25 splash, bulge, first ring -->
+  <g transform="translate(300,0)">
+    <text x="20" y="28" fill="#e8e8ee" font-size="14">F3  t = 0.25 s: splash; the skin bulges and a ring of pressure leaves</text>
+    <circle cx="150" cy="210" r="110" fill="url(#d)"/>
+    <!-- bulge: a bump at 3 o'clock -->
+    <path d="M 150 100 A 110 110 0 0 1 255 180 Q 272 210 255 240 A 110 110 0 0 1 150 320" fill="none" stroke="#3ddfff" stroke-width="2"/>
+    <path d="M 255 180 Q 272 210 255 240 L 245 240 Q 258 210 245 180 Z" fill="url(#dense)"/>
+    <circle cx="150" cy="210" r="110" fill="none" stroke="#3a4050" stroke-width="1" stroke-dasharray="2 4"/>
+    <polyline points="150,210 190,210 215,195 235,180 250,172 262,165" fill="none" stroke="#ffb347" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="262" cy="165" r="5" fill="#ff00dc"/>
+    <g fill="#3ddfff"><circle cx="280" cy="160" r="1.8"/><circle cx="288" cy="156" r="1.8"/><circle cx="294" cy="163" r="1.8"/><circle cx="302" cy="158" r="1.8"/></g>
+    <!-- pressure ring arrows along the skin -->
+    <path d="M 252 170 A 110 110 0 0 0 215 115" fill="none" stroke="#3ddfff" stroke-width="2" marker-end="url(#a)"/>
+    <path d="M 254 250 A 110 110 0 0 1 230 290" fill="none" stroke="#3ddfff" stroke-width="1.2" marker-end="url(#a)"/>
+    <text x="20" y="352" fill="#9aa0b0" font-size="11">rho +30 % at the impact; grad p pushes neighbours along the shell at c = 1.6 R/s, faster with the swirl (up).</text>
+  </g>
+
+  <!-- panel 3: F5 t=1.0 crest a quarter turn out -->
+  <g transform="translate(600,0)">
+    <text x="20" y="28" fill="#e8e8ee" font-size="14">F5  t = 1.0 s: the crest is a quarter turn out, carrying the read's sand</text>
+    <circle cx="150" cy="210" r="112" fill="url(#d)"/>
+    <path d="M 60 140 A 112 112 0 0 1 120 100 Q 150 84 185 100 A 112 112 0 0 1 240 140" fill="none" stroke="#3ddfff" stroke-width="2"/>
+    <path d="M 120 100 Q 150 84 185 100 L 180 110 Q 150 98 125 110 Z" fill="url(#dense)"/>
+    <circle cx="150" cy="210" r="112" fill="none" stroke="#3a4050" stroke-width="1" stroke-dasharray="2 4"/>
+    <polyline points="150,210 190,208 216,192 238,176 254,166 266,158" fill="none" stroke="#ffb347" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="266" cy="158" r="5" fill="#ff00dc"/>
+    <g fill="#3ddfff"><circle cx="284" cy="152" r="1.8"/><circle cx="292" cy="148" r="1.8"/><circle cx="298" cy="156" r="1.8"/></g>
+    <path d="M 185 100 A 112 112 0 0 0 100 108" fill="none" stroke="#3ddfff" stroke-width="2" marker-end="url(#a)"/>
+    <text x="20" y="352" fill="#9aa0b0" font-size="11">Hump ~5 % of R, brighter because denser; ball already ~3 % bigger (10k joined). Friends keep the batch together.</text>
+  </g>
+
+  <!-- panel 4: F6 t=2.0 half lap, fountain ended -->
+  <g transform="translate(900,0)">
+    <text x="20" y="28" fill="#e8e8ee" font-size="14">F6  t = 2.0 s: half a lap; the fountain has ended; dots behind have settled</text>
+    <circle cx="150" cy="210" r="114" fill="url(#d)"/>
+    <path d="M 100 110 A 114 114 0 0 0 40 180 Q 28 210 40 240 A 114 114 0 0 0 100 310" fill="none" stroke="#3ddfff" stroke-width="2"/>
+    <path d="M 40 180 Q 28 210 40 240 L 50 240 Q 40 210 50 180 Z" fill="url(#dense)"/>
+    <circle cx="150" cy="210" r="114" fill="none" stroke="#3a4050" stroke-width="1" stroke-dasharray="2 4"/>
+    <polyline points="150,210 190,206 218,190 240,172 256,162 268,154" fill="none" stroke="#ffb347" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="268" cy="154" r="5" fill="#ff00dc"/>
+    <path d="M 42 236 A 114 114 0 0 0 70 290" fill="none" stroke="#3ddfff" stroke-width="2" marker-end="url(#a)"/>
+    <text x="20" y="352" fill="#9aa0b0" font-size="11">Crest opposite the tip, lower (tau ~3 s). The tip is clean: no more stream. One lap takes ~3.9 s.</text>
+  </g>
+
+  <text x="20" y="372" fill="#6b7280" font-size="10">Maxwell's Orb, physics core design 2026-11-11. Sketch of storyboard 02; the crest is a displacement of dots, drawn here as a bump on the outline, not a tint.</text>
+</svg>

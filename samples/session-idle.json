@@ -1,0 +1,16 @@
+{
+ "schema": 1,
+ "source": "session",
+ "label": "sample: idle",
+ "status": "live",
+ "generated": 1794500120.0,
+ "ctx": {
+  "tokens": 42000,
+  "read_share": 0.6,
+  "t": 1794500100.0,
+  "basis": "sample"
+ },
+ "last_event": null,
+ "events": [],
+ "note": "sample feed: kinds, sizes and timings only; no text"
+}

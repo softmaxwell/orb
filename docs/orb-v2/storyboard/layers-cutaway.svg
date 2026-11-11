@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" font-family="Helvetica, Arial, sans-serif">
+  <!-- Maxwell's Orb: cutaway side view (storyboard 06, frame F4). Camera looks along the attention axis S; the front half of the dots is clipped away. Three shells, each stirred by its own epicycle arms, at its own rate. -->
+  <rect width="900" height="560" fill="#0b0d12"/>
+  <text x="20" y="30" fill="#e8e8ee" font-size="18">Orb cutaway: three layers, each swirling under its own epicycle (think period, t = 5 s)</text>
+  <text x="20" y="50" fill="#9aa0b0" font-size="12">1 dot = 1 token. Arms are paddles: stroke width = the tube of dots they drag; arm length = that layer's token count; arm rate = that band's token rate.</text>
+
+  <defs>
+    <clipPath id="half"><rect x="100" y="80" width="260" height="460"/></clipPath>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#3ddfff" stop-opacity="0.55"/><stop offset="100%" stop-color="#3ddfff" stop-opacity="0.35"/></radialGradient>
+    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#3ddfff" opacity="0.8"/></pattern>
+    <pattern id="dotsM" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#3ddfff" opacity="0.75"/><circle cx="5.5" cy="5" r="1.0" fill="#b04ad0" opacity="0.8"/></pattern>
+  </defs>
+
+  <!-- the ball, centre (360, 310), R = 220 -->
+  <g>
+    <!-- back half: full ball of dots, dimmer -->
+    <circle cx="360" cy="310" r="220" fill="url(#dots)" opacity="0.35"/>
+    <!-- front half removed: show the cut face as three shells -->
+    <g clip-path="url(#half)">
+      <circle cx="360" cy="310" r="220" fill="url(#dotsM)"/>
+      <circle cx="360" cy="310" r="176" fill="url(#dots)" opacity="0.9"/>
+      <circle cx="360" cy="310" r="110" fill="url(#core)"/>
+      <circle cx="360" cy="310" r="110" fill="url(#dots)" opacity="0.9"/>
+    </g>
+    <!-- shell boundaries -->
+    <circle cx="360" cy="310" r="220" fill="none" stroke="#6b7280" stroke-width="1" stroke-dasharray="3 4"/>
+    <circle cx="360" cy="310" r="176" fill="none" stroke="#6b7280" stroke-width="1" stroke-dasharray="3 4"/>
+    <circle cx="360" cy="310" r="110" fill="none" stroke="#6b7280" stroke-width="1" stroke-dasharray="3 4"/>
+    <!-- cut plane edge -->
+    <line x1="360" y1="90" x2="360" y2="530" stroke="#444a58" stroke-width="1"/>
+
+    <!-- swirl arrows per shell (counter-clockwise about S, which points at the viewer) -->
+    <path d="M 360 95 A 215 215 0 0 0 150 280" fill="none" stroke="#3ddfff" stroke-width="3" marker-end="url(#ah)"/>
+    <path d="M 360 139 A 171 171 0 0 0 200 250" fill="none" stroke="#3ddfff" stroke-width="2.2" marker-end="url(#ah)"/>
+    <path d="M 360 205 A 105 105 0 0 0 262 270" fill="none" stroke="#3ddfff" stroke-width="1.6" marker-end="url(#ah)"/>
+    <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#3ddfff"/></marker></defs>
+
+    <!-- the chain: nested arms from the nucleus; joints on the shell boundaries; wound into a spiral (inner behind, outer ahead) -->
+    <!-- arm 0 core L 0.30 -> (66px), arm 1 core L 0.20 (44px): end at r = 110 -->
+    <line x1="360" y1="310" x2="426" y2="310" stroke="#ffd166" stroke-width="22" stroke-linecap="round" opacity="0.45"/>
+    <line x1="360" y1="310" x2="426" y2="310" stroke="#ffd166" stroke-width="3" stroke-linecap="round"/>
+    <line x1="426" y1="310" x2="461" y2="284" stroke="#ffd166" stroke-width="16" stroke-linecap="round" opacity="0.45"/>
+    <line x1="426" y1="310" x2="461" y2="284" stroke="#ffd166" stroke-width="3" stroke-linecap="round"/>
+    <!-- arm 2 mantle L 0.17 (37px), arm 3 mantle L 0.13 (29px): end at r = 176 -->
+    <line x1="461" y1="284" x2="486" y2="257" stroke="#ff9f1c" stroke-width="13" stroke-linecap="round" opacity="0.45"/>
+    <line x1="461" y1="284" x2="486" y2="257" stroke="#ff9f1c" stroke-width="3" stroke-linecap="round"/>
+    <line x1="486" y1="257" x2="500" y2="232" stroke="#ff9f1c" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
+    <line x1="486" y1="257" x2="500" y2="232" stroke="#ff9f1c" stroke-width="3" stroke-linecap="round"/>
+    <!-- arm 4 crust L 0.12 (26px), arm 5 crust L 0.08 (18px): end on the surface r = 220 -->
+    <line x1="500" y1="232" x2="511" y2="208" stroke="#ff4d6d" stroke-width="9" stroke-linecap="round" opacity="0.45"/>
+    <line x1="500" y1="232" x2="511" y2="208" stroke="#ff4d6d" stroke-width="3" stroke-linecap="round"/>
+    <line x1="511" y1="208" x2="516" y2="191" stroke="#ff4d6d" stroke-width="7" stroke-linecap="round" opacity="0.45"/>
+    <line x1="511" y1="208" x2="516" y2="191" stroke="#ff4d6d" stroke-width="3" stroke-linecap="round"/>
+    <!-- joints -->
+    <circle cx="360" cy="310" r="4" fill="#fff"/>
+    <circle cx="426" cy="310" r="4" fill="#fff"/>
+    <circle cx="461" cy="284" r="4" fill="#fff"/>
+    <circle cx="486" cy="257" r="4" fill="#fff"/>
+    <circle cx="500" cy="232" r="4" fill="#fff"/>
+    <circle cx="511" cy="208" r="4" fill="#fff"/>
+    <!-- tip, with a 30 deg arc of the last arm's circle ahead of it -->
+    <circle cx="516" cy="191" r="6" fill="#ff00dc"/>
+    <path d="M 516 191 A 18 18 0 0 0 503 193" fill="none" stroke="#ff4d6d" stroke-width="1.2"/>
+  </g>
+
+  <!-- labels -->
+  <g font-size="13" fill="#e8e8ee">
+    <text x="610" y="120" fill="#ff4d6d" font-weight="bold">crust (30k tokens, 0.80-1.0 R)</text>
+    <text x="610" y="138">arms 4-5: L 0.12, 0.08 R; omega 7.0 rad/s (band tau 3 s)</text>
+    <text x="610" y="154">ring turns fast; read/write crests travel here</text>
+    <text x="610" y="200" fill="#ff9f1c" font-weight="bold">mantle (110k, 0.50-0.80 R)</text>
+    <text x="610" y="218">arms 2-3: L 0.17, 0.13 R; omega 2.2 rad/s (tau 45 s)</text>
+    <text x="610" y="234">medium swirl; a weaker ripple follows the crust crest</text>
+    <text x="610" y="280" fill="#ffd166" font-weight="bold">core (260k, 0-0.50 R)</text>
+    <text x="610" y="298">arms 0-1: L 0.30, 0.20 R; omega 0.5 rad/s (tau 300 s)</text>
+    <text x="610" y="314">slow broad turn; the session's memory</text>
+    <text x="610" y="360" fill="#9aa0b0">Paddle force on a dot near arm j:</text>
+    <text x="610" y="378" fill="#9aa0b0" font-family="Menlo, monospace" font-size="12">F = mu0 (L_j/R) W(d/h_j) (v_arm(x) - v)</text>
+    <text x="610" y="396" fill="#9aa0b0">drawn stroke width = 2 h_j = the tube that is dragged</text>
+    <text x="610" y="440" fill="#9aa0b0">Shear between rings makes spiral threads of grains</text>
+    <text x="610" y="458" fill="#9aa0b0">and waves that cross layer boundaries (impedance step).</text>
+    <text x="610" y="500" fill="#9aa0b0">Camera along the attention axis S; front half clipped.</text>
+    <text x="610" y="518" fill="#9aa0b0">Nothing drawn beyond 1.1 R.</text>
+  </g>
+  <text x="20" y="545" fill="#6b7280" font-size="11">Maxwell's Orb, physics core design 2026-11-11. Sketch, not a render: dot density, arm spiral and rates are illustrative of storyboard 06 F4.</text>
+</svg>
