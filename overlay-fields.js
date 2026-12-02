@@ -233,3 +233,11 @@ export function layoutOf(w, h, tier, help, rows = {}, top = 6, tracesRows = 0) {
   return { fs, lh, maxRows, trRows, helpRowsMax, vis, box };
 }
 export const overlaps = (a, b) => !!(a && b) && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+// ---- views / tab bar (owner 2026-12-02: the main view is the 2nd of 4 and was not discoverable). Display order Glance, Details, Why, Help; F3 starts at Details.
+export const VIEWS = [{ name: 'Glance', tier: 1, help: false }, { name: 'Details', tier: 2, help: false }, { name: 'Why', tier: 3, help: false }, { name: 'Help', tier: 2, help: true }];
+export const VIEW_CYCLE = [-1, 1, 2, 3, 0];   // closed, Details, Why, Help, Glance, then closed again
+export const viewOf = (tier, help) => (!tier ? -1 : help ? 3 : Math.max(0, Math.min(2, tier - 1)));
+export const stepView = (cur, dir = 1) => VIEW_CYCLE[(VIEW_CYCLE.indexOf(cur) + dir + VIEW_CYCLE.length) % VIEW_CYCLE.length];
+export const arrowView = (cur, dir) => (cur < 0 ? cur : (cur + dir + VIEWS.length) % VIEWS.length);
+export const TAB_H = 20, TAB_HINT = 'F3 next · ← → switch · Esc close', CLOSED_HINT = 'F3 · details (4 views)';
+export const tabBarBox = (w) => { const hint = w >= 1100, pw = w < 560 ? w - 12 : Math.round(w * 0.36); return { left: 6, top: 4, width: pw, height: TAB_H - 4, right: 6 + pw, bottom: TAB_H, hint }; };

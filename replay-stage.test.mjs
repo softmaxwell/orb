@@ -19,7 +19,7 @@ const mk = (search, cyc = 0) => { const E = { t: 20, events: [] }; return mountO
 const chips = () => doc.body.children.filter((c) => c.id === 'dbgchip'), badges = () => doc.body.children.filter((c) => c.id === 'replaybadge');
 SS.v = '2'; const o = mk('?v2=1&dbg=0'); assert.equal(o.tier, 2, 'sessionStorage wins over the injected dbg=0');
 SS.v = '1'; assert.equal(mk('?dbg=3').tier, 3, 'explicit dbg>0 wins'); SS.v = null; assert.equal(mk('?dbg=0').tier, 0);
-const m = mk('?dbg=0'); m.setTier(0); const ch = chips().pop(); assert.equal(ch._t === undefined ? ch.firstChild.nodeValue : ch._t, 'F3 details'); assert.ok(/F7/.test(ch.title));
+const m = mk('?dbg=0'); m.setTier(0); const ch = chips().pop(); assert.equal(ch._t === undefined ? ch.firstChild.nodeValue : ch._t, 'F3 · details (4 views)'); assert.ok(/F7/.test(ch.title));
 const b = badges().pop(), bt = b._t === undefined ? b.firstChild && b.firstChild.nodeValue : b._t; assert.match(bt, /^REPLAY · cc_08 · loop 1 · real session, timestamps shifted$/); assert.notEqual(b.style.display, 'none');
 const a = assemble({ replay: { name: 'cc_08', cycle: 3, idle: { cap: 20, n: 1, savedS: 5, skipped: 1 } }, E: { t: 5, events: [] }, P: {}, geom: {}, tier: 1 }, {}); assert.match(a.agent.source, /loop 3; starts at first activity/);
 { const { V2 } = await import('./v2.js'); assert.equal(V2.replay, 'cc_42', 'v2 default demo trace is cc_42 (windowed) explicitly'); const fs = await import('node:fs'); const f = first30(buildPlan(JSON.parse(fs.readFileSync(new URL('./traces/cc_08.json', import.meta.url))).calls).plan); assert.ok(f.n >= 10 && f.big >= 1, 'cc_08 first 30 s: >=10 events and a fresh write over 4k'); }

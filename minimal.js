@@ -6,6 +6,6 @@ export const MINIMAL_CSS = '#panel,#hud,#edBanner,#help,#tip,#nogl:empty{display
   + '#f3hint{position:fixed;left:8px;bottom:6px;z-index:5;font:10px ui-sans-serif,system-ui,sans-serif;color:rgba(255,255,255,.45);cursor:pointer;user-select:none}#f3hint:hover{color:rgba(255,255,255,.85)}';
 export function applyMinimal(doc, P, getOverlay) {   // doc = document; P = the page's parameter object; getOverlay() = window.__overlay (or undefined)
   const st = doc.createElement('style'); st.textContent = MINIMAL_CSS; doc.head.appendChild(st); Object.assign(P, MINIMAL_P);
-  const h = doc.createElement('div'); h.id = 'f3hint'; h.textContent = 'F3 details'; h.title = 'F3 opens the details overlay (add ?ui=1 for the full control panel)'; h.onclick = () => { const o = getOverlay(); if (o && o.setTier) o.setTier(1); }; doc.body.appendChild(h);
+  const h = doc.createElement('div'); h.id = 'f3hint'; h.textContent = 'F3 · details (4 views)'; h.title = 'F3 opens the details overlay (4 views: Glance, Details, Why, Help) (add ?ui=1 for the full control panel)'; h.onclick = () => { const o = getOverlay(); if (o && o.setView) o.setView(1); else if (o && o.setTier) o.setTier(2); }; doc.body.appendChild(h);
   return { hint: h, sync() { const o = getOverlay(), on = !!(o && o.tier > 0); if (h.style.display !== (on ? 'none' : '')) h.style.display = on ? 'none' : ''; } };
 }

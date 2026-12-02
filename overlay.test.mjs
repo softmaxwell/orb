@@ -46,3 +46,20 @@ test('4 each cause row names the event that drove it (not recent[0]); ring row =
 test('10 a missing trace prints "no trace: <name>" in the glance strip and every tier', () => {
   const h = mk({ noTrace: () => 'no trace: nope (HTTP 404)' }); for (const tier of [1, 2, 3]) { const d = dump(h, tier); assert.ok(textOf(d).some((x) => x.startsWith('no trace: nope')), 'tier ' + tier); assert.equal(labelOf('no trace: nope'), 'noTrace'); }
   const ok = mk({ noTrace: () => null }); assert.ok(!textOf(dump(ok, 1)).some((x) => /no trace/.test(x))); });
+test('7 tabs: first F3 opens Details, cycle Details/Why/Help/Glance/closed, tab bar highlight + n/4, arrows, click, layout', async () => {
+  const F = await import('./overlay-fields.js'); globalThis.innerHeight = 800;
+  const h = mk(); h.o.setTier(0); assert.equal(h.o.view, -1);
+  const on = () => h.o.tabs.items.map((t, i) => (t.className.includes('on') ? i : -1)).filter((i) => i >= 0);
+  assert.equal(h.o.tabs.el.style.display, 'none', 'no bar while closed');
+  key('F3'); assert.equal(h.o.tier, 2, 'first press = Details'); assert.deepEqual(on(), [1]); assert.equal(h.o.tabs.count.firstChild ? h.o.tabs.count.firstChild.nodeValue : h.o.tabs.count._t, '2/4'); assert.notEqual(h.o.tabs.el.style.display, 'none');
+  assert.deepEqual(h.o.tabs.items.map((t) => t._t), ['Glance', 'Details', 'Why', 'Help']);
+  key('F3'); assert.equal(h.o.view, 2); assert.equal(h.o.tier, 3); assert.deepEqual(on(), [2]);
+  key('F3'); assert.equal(h.o.view, 3); assert.deepEqual(on(), [3]);
+  key('F3'); assert.equal(h.o.view, 0); assert.equal(h.o.tier, 1); key('F3'); assert.equal(h.o.tier, 0, 'then closed');
+  key('F7'); assert.equal(h.o.view, 1); key('F3', { shiftKey: true }); assert.equal(h.o.tier, 0, 'shift+F3 from Details closes');
+  key('F7'); key('ArrowRight'); assert.equal(h.o.view, 2); key('ArrowRight'); key('ArrowRight'); assert.equal(h.o.view, 0, 'arrow wraps'); key('ArrowLeft'); assert.equal(h.o.view, 3);
+  h.o.tabs.items[1].onclick(); assert.equal(h.o.view, 1, 'tab click'); assert.equal(h.o.tier, 2);
+  key('Escape'); assert.equal(h.o.tier, 0); key('ArrowRight'); assert.equal(h.o.tier, 0, 'arrows inert when closed');
+  const chip = [...doc.body.children].reverse().find((c) => c.id === 'dbgchip'); assert.equal(chip._t, 'F3 · details (4 views)'); chip.onclick(); assert.equal(h.o.view, 1, 'closed hint opens Details');
+  for (const [w, hh] of [[1280, 800], [1440, 900], [1920, 1080]]) { const B = F.tabBarBox(w); assert.ok(B.right <= w * 0.36 + 6 + 1 && B.bottom <= F.TAB_H, 'bar off the centre'); for (const [tier, help] of [[1, false], [2, false], [3, false], [2, true]]) { const L = F.layoutOf(w, hh, tier, help, {}, 6 + F.TAB_H); for (const k of ['s', 'l', 'r']) if (L.box[k]) { assert.ok(L.box[k].top >= B.bottom && L.box[k].bottom <= hh, `${w} ${tier}${help} ${k} below the bar, inside`); if (k !== 'r') assert.ok(!F.overlaps(L.box[k], B)); } } }
+});
