@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" font-family="Helvetica, Arial, sans-serif">
-  <!-- Maxwell's Orb: a 20k-token READ burst in four panels (storyboard 02, frames F1, F3, F5, F6). Side view; the chain turns counter-clockwise; the tip is at 3 o'clock. -->
+  <!-- The Orb: a 20k-token READ burst in four panels (storyboard 02, frames F1, F3, F5, F6). Side view; the chain turns counter-clockwise; the tip is at 3 o'clock. -->
   <rect width="1200" height="380" fill="#0b0d12"/>
   <defs>
     <pattern id="d" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#3ddfff" opacity="0.75"/></pattern>
@@ -69,5 +69,5 @@
     <text x="20" y="352" fill="#9aa0b0" font-size="11">Crest opposite the tip, lower (tau ~3 s). The tip is clean: no more stream. One lap takes ~3.9 s.</text>
   </g>
 
-  <text x="20" y="372" fill="#6b7280" font-size="10">Maxwell's Orb, physics core design 2026-11-11. Sketch of storyboard 02; the crest is a displacement of dots, drawn here as a bump on the outline, not a tint.</text>
+  <text x="20" y="372" fill="#6b7280" font-size="10">The Orb, physics core design 2026-11-11. Sketch of storyboard 02; the crest is a displacement of dots, drawn here as a bump on the outline, not a tint.</text>
 </svg>

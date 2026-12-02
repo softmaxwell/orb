@@ -38,7 +38,7 @@ export function createGLOrb(canvas, opt = {}) {
   const T = { NR: 0, NW: 0, now: 0, acc: 0, seq: 1, pending: [], lastEnd: 0, nSteps: 0, ms: 0, lastMs: 0 };
   const TINT = { arr: new Float32Array(128 * 96 * 2).fill(1), NA: 128, NP: 96, U: [1, 0, 0], flat: 0 };
   let axis = [0, Math.sin(70 * Math.PI / 180), Math.cos(70 * Math.PI / 180)], ctxWanted = [0, 0];
-  const Pv = { size: 2.2, alpha: 0.85, rest: 1, kView: 0.8, bg: [0.957, 0.937, 0.894], rc: hex3('#3ddfff'), wc: hex3('#7f02a2'), show: 1, camD: CAM };
+  const Pv = { size: 2.2, alpha: 0.85, rest: 1, kView: 0.8, bg: [0.957, 0.937, 0.894], rc: hex3('#3ddfff'), wc: hex3('#ff3ddf'), show: 1, camD: CAM };
   const geom = { cx: 0, cy: 0, Rpx: 1, cam: CAM, S: 0, ct: 1 };
   const F = makeField(), DRV = { fd: [], dd: [], amp: 1, kf: 2.8 };   // the wave field: the chain's joints push it, the dots' wall is R0 (1 + h)
   const wall = (x, y, z, k) => D.P.R0 * (1 + Math.max(-0.5, Math.min(0.6, DRV.amp * fieldAt(F, x, y, z))));

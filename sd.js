@@ -1,4 +1,4 @@
-// sd.js: same-direction read/write orb, the pure layer.
+// lab10/sd.js: same-direction read/write orb, the pure layer (research/ARGON-SAME-DIRECTION.md, cogent-blob-lab ddcbc232).
 // Read and write shells travel the SAME way from one source pole; identity-pure shell colours; the read share rides a CVD-safe ramp
 // on a core glow and rim; resident tokens keep immutable read/write tags. Everything here is a pure function or a small state object (no DOM, no clock).
 
@@ -8,11 +8,11 @@ export const TAU_SEP = DELTA / C_MIN;   // 0.2145 s, the cross-family guard
 export const F_CAP = 1.5;               // Hz, MATH.md f_vis cap
 export const RATE_TO_F = 1 / 60;        // LAB CONSTANT (not MATH.md): true f in Hz per tok/s, so 200 tok/s -> 3.3 Hz -> f_vis 1.04 Hz
 export const TOK_CAP = 200;             // tok/s label cap
-export const READ_HEX = '#3ddfff', WRITE_HEX = '#7f02a2';
+export const READ_HEX = '#3ddfff', WRITE_HEX = '#ff3ddf';
 export const fVis = (f) => f / (1 + f / F_CAP);
 export const crestSpeed = (fill) => 1.5 / Math.sqrt(0.75 + 0.4 * fill);
 
-// ---------- colour: share -> OKLCH ramp (s = 0 write/red .. 1 read/blue) ----------
+// ---------- colour: share -> OKLCH ramp (Argon cubic, s = 0 write/red .. 1 read/blue) ----------
 const s2l = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const l2s = (c) => { c = Math.min(1, Math.max(0, c)); return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; };
 export const hexToLin = (h) => [1, 3, 5].map((i) => s2l(parseInt(h.slice(i, i + 2), 16) / 255));

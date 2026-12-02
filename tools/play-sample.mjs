@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tools/play-sample.mjs: replay a sample feed into feeds/<source>.json with timestamps shifted to "now", so the Orb plays it live.
+// lab11/tools/play-sample.mjs: replay a sample feed into feeds/<source>.json with timestamps shifted to "now", so the Orb plays it live.
 // usage: node tools/play-sample.mjs samples/session-think-write.json [--loop 40] [--out feeds]   (Ctrl-C to stop; writes every 3 s)
 // Events start ~3 s from now, keep their spacing, and are re-id'd each loop so the Orb plays them again.
 import fs from 'fs'; import path from 'path';

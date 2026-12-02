@@ -1,4 +1,4 @@
-# Orb physics storyboard (Maxwell's Orb, 2026-11-11)
+# Orb physics storyboard (The Orb, 2026-11-11)
 
 The target picture, frame by frame, for the physics core in `../ORB-PHYSICS-DESIGN.md`. These are sketches of what a viewer must see; the builder's proof strips are judged against them.
 

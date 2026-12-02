@@ -41,7 +41,7 @@ export function createObs(ctx) {
     if (!hooks.mute) for (const x of eff) { if (x.after > 0) pending.push({ at: e.ta + x.after, rec, x }); else fire(rec, x); }
     pulseEl(el, e.kind);
   }
-  const wrap = E.push.bind(E); E.push = (k, t, tok, dur) => { const e = wrap(k, t, tok, dur); onEvent(e); return e; };
+  const wrap = E.push.bind(E); E.push = (k, t, tok, dur) => { const e = wrap(k, t, tok, dur); if (e) onEvent(e); return e; };
   function tick(paused) {   // once per frame, before drawing
     for (let i = pending.length - 1; i >= 0; i--) if (E.t >= pending[i].at) { const q = pending.splice(i, 1)[0]; fire(q.rec, q.x); }
     const el = (performance.now() - lastEv) / 1000, tr = `${P.pattern} traffic, read ${P.readRate} / write ${P.writeRate} tok/s`;

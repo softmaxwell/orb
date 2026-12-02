@@ -89,7 +89,7 @@ F6  t=3.00  write 3 (4k)
       '::##:::::::::'
          '::##:::'
 sees: three magenta humps now; the tip keeps spraying while the chain turns, so the sprays start at different places.
-why: the spawn point is the live tip (author's choice over a fixed 12 o'clock deck).
+why: the spawn point is the live tip (owner's choice over a fixed 12 o'clock deck).
 ```
 
 ```

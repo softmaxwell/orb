@@ -7,7 +7,7 @@ Never any text content: no prompts, model output, tool output, file contents, fi
 
 ## File layout and refresh
 - One JSON file per source: `feeds/<source>.json`, `<source>` in `session | hub | play` (plus `demo`, which is generated inside the page and has no file). The page fetches `<feedBase><source>.json?t=<now>` with `cache: no-store`. `feedBase` defaults to `feeds/`; override with `?feedBase=<url prefix ending in />`. A 404 shows "no feed file (exporter not running)".
-- The exporter rewrites the whole file each pass, atomically (write `.tmp`, then rename). The Orb polls every **3 s** (session) or **10 s** (hub, play). The bundled session exporter writes every 4 s.
+- The exporter rewrites the whole file each pass, atomically (write `.tmp`, then rename). The Orb polls every **3 s** (session) or **10 s** (hub, play). Existing exporters write every 4 s (session), 45 s (hub), 60 s (play).
 - **Rolling window:** each file carries only events that ended within the last 600 s (`ORB_WINDOW_S`), oldest first, at most 400. Re-send the whole window every write. The Orb de-duplicates by event `id`, so repeats are harmless.
 - **First poll is history, not replayed.** Events present on the first fetch are marked seen and not played (unless `?replay=<seconds>`, which replays events that ended in the last N seconds). Only events that appear on later polls are played.
 - **Freshness chip:** `live` if `now - generated` is at most 25 s (session), 150 s (hub) or 180 s (play); otherwise `stale`. `status: "not_connected"` shows a "not connected" chip and plays nothing.
@@ -34,7 +34,7 @@ Never any text content: no prompts, model output, tool output, file contents, fi
 
 ### `events[]`
 `{ id, source, t_start, dur_s, kind, tokens, label, subj? }`
-- `id`: string, stable across polls (same event, same id). Unseen id = play once. Session uses a hash of the tool-use id.
+- `id`: string, stable across polls (same event, same id). Unseen id = play once. Session uses a hash of the tool-use id; hub uses `h<seq>`.
 - `source`: same as the file.
 - `t_start`: epoch s, when the event began. `dur_s`: seconds, minimum 0.4 by convention.
 - `kind`: `read | think | write | context` (see below).

@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>orb v2 (epicycles drive the orb)</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>lab11 · orb v2 (epicycles drive the orb)</title>
 <style>
-:root{--rc:#3ddfff;--wc:#7f02a2;--bg:#0b0d12;--pn:#12151c;--ln:#232a37;--tx:#cfd6e4;--dim:#7d889d;--ac:#6fd6ff}
+:root{--rc:#3ddfff;--wc:#ff3ddf;--bg:#0b0d12;--pn:#12151c;--ln:#232a37;--tx:#cfd6e4;--dim:#7d889d;--ac:#6fd6ff}
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:12px/1.2 ui-sans-serif,system-ui,-apple-system,sans-serif}
 #app{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh}
 #stage{position:relative;min-width:0;min-height:0;overflow:hidden}
@@ -122,4 +122,19 @@ body.ed #glance,body.ed #bar2,body.ed #groups{display:none!important}body.ed #ed
 <div id="vcap"></div>
 </div></details>
 <div id="groups"></div></div><div id="help"></div></div><div id="tip"></div>
-</div><script type="module" src="dash.js"></script></body></html>
+</div><script type="module">import { v2Query } from './v2.js'; { const q = new URLSearchParams(location.search); if (!location.search) q.set('v2', '1'); if (q.get('trace') && !q.get('replay')) { q.set('replay', 'url'); q.set('from', ''); q.set('len', ''); } if (+q.get('v2') && !q.has('test')) history.replaceState(null, '', location.pathname + '?' + v2Query('?' + q.toString()).toString() + location.hash); }   // S32 one-URL demo: ?v2=1 (and the bare page, = ?v2=1) writes the v2 defaults (replay=cc_04, speed=1, overlay closed dbg=0, jade/cogent/liquid) into the address BEFORE dash.js / replay.js / overlay.js read it; test mode (?test=1) is left alone</script><div id="loadbar" style="position:fixed;right:10px;bottom:10px;z-index:50;font:12px sans-serif;color:#aab"><button id="loadsess" title="Replay a trace JSON made with tools/cc_traces.py (sizes, timings and tool names only; nothing is uploaded). You can also drop the file on the page.">Load session...</button><input id="loadfile" type="file" accept=".json,application/json" hidden></div><script type="module">
+const fail = (m) => { const b = document.getElementById('loadsess'); b.textContent = m; setTimeout(() => { b.textContent = 'Load session...'; }, 4000); };
+async function take(file) {
+  try {
+    const tr = JSON.parse(await file.text());
+    if (!tr || !Array.isArray(tr.calls) || !tr.calls.length) return fail('not a trace (no calls[])');
+    sessionStorage.setItem('orb-local-trace', JSON.stringify({ calls: tr.calls, events: tr.events, status: tr.status }));
+    location.search = '?v2=1&replay=local&from=&len=';
+  } catch (e) { fail('could not read that file'); }
+}
+const inp = document.getElementById('loadfile');
+document.getElementById('loadsess').onclick = () => inp.click();
+inp.onchange = () => inp.files[0] && take(inp.files[0]);
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; f && take(f); });
+</script><script type="module" src="dash.js"></script><script type="module" src="overlay.js"></script><script type="module" src="replay.js"></script></body></html>

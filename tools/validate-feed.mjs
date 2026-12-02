@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tools/validate-feed.mjs: validate an Orb feed file against schemas/orb-feed.schema.json (no dependencies).
+// lab11/tools/validate-feed.mjs: validate an Orb feed file against schemas/orb-feed.schema.json (no dependencies).
 // usage: node tools/validate-feed.mjs feeds/session.json [more.json ...] [--schema path]
 // exit 0 = valid (warnings allowed), 1 = errors. Extra checks beyond the schema: file name = source, duplicate ids, event order, privacy smells, stale generated.
 import fs from 'fs'; import path from 'path';

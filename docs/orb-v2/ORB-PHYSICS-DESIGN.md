@@ -1,8 +1,8 @@
-# The Orb: physics core design (Maxwell's Orb, design round 2026-11-11)
+# The Orb: physics core design (The Orb, design round 2026-11-11)
 
-Author: Maxwell. This is a design, not a build. It replaces the kinematic dot mover in `dots-gpu.js` with a true dancing-dots particle system in which the Fourier epicycle chain stirs every layer of the orb.
+This is a design, not a build. It replaces the kinematic dot mover in `lab11/dots-gpu.js` with a true dancing-dots particle system in which the Fourier epicycle chain stirs every layer of the orb.
 Storyboard (the target, frame by frame): `storyboard/` next to this file, index in `storyboard/00-README.md`.
-Source of truth for the model: `ORB-MODEL-NOTES.md` (same folder). Current code read for reuse: `{dots-gpu.js, waves.js, chain3d.js, feeds.js}` (read-only; nothing there was edited).
+Source of truth for the model: `ORB-MODEL-NOTES.md` (same folder). Current code read for reuse: `metta-worktrees/cogent-blob-lab-s18/lab11/{dots-gpu.js, waves.js, chain3d.js, feeds.js}` (read-only; nothing there was edited).
 
 ## 0. Headline: a true dancing-dots orb with epicycle forces in every layer
 
@@ -15,14 +15,14 @@ This design makes the orb a real particle fluid:
 - **The Fourier chain is the only driver, and it acts throughout the volume, layer by layer.** The chain is nested from the nucleus outward, so its core arms physically sit in the core, its mantle arms in the mantle, its crust arms in the crust. Each arm is a paddle: it drags the particles near its segment along with its own velocity. So the core shell swirls with the core epicycle (big, slow), the mantle shell with the mantle epicycle (medium), the crust shell with the crust epicycle (small, fast), each sized by that layer's real token count and turned by that layer's real token rate. Differential rotation between the shells shears the fluid and sends waves within and between layers. The arms are drawn exactly where they push, at the width they push.
 - **Tokens spawn as particles at the tip with velocity.** A read is a fountain of cyan particles fired from the tip into the ball; a write is a jet of magenta particles fired along the tip's motion. The arriving particles push the fluid they land in; the pressure pulse runs around the shell as a visible crest. Nothing is tinted, stamped or scripted.
 
-Author quotes this must answer, checked in §10:
+Owner quotes this must answer, checked in §10:
 1. "when a burst of tokens comes in, it looks like a colorful glow, not a bunch of particles spawning in and creating a wave."
 2. "the cycles are massive and moving fast which makes me think there should be big swirling waves but the surface is still."
 3. "a true dancing dots orb with fourier epicycle forces throughout each layer of the orb."
 
 ## 1. Diagnosis of the current core (why it cannot look right)
 
-`dots-gpu.js`, UPD shader (lines 36-47):
+`lab11/dots-gpu.js`, UPD shader (lines 36-47):
 
 ```glsl
 vec3 nd = normalize(mix(n, home, 1.0 - exp(-uKt * uDt)) + 1e-6);     // direction eased toward 'home'
@@ -36,7 +36,7 @@ float rn = r + (rt - r) * (1.0 - exp(-uKr * uDt)); np = nd * rn;        // radiu
 - The chain's arms only set the packet speed and a global swirl rotation `uRot`; nothing inside the ball moves differently from anything else. Big fast arms produce a global rigid turn plus a tint band, so "the surface is still".
 - Inner layers are only a resting radius by age rank (`lutAt`), never stirred.
 
-The r12 strip shows exactly that: a uniform speckle ball with a magenta-tinted region, arcs drawn far outside the ball.
+The r12 strip (`(internal render)`, viewed downscaled) shows exactly that: a uniform speckle ball with a magenta-tinted region, arcs drawn far outside the ball.
 
 ## 2. The new model in one page
 
@@ -87,7 +87,7 @@ F_p = - grad p  / max(rho / rho0, 0.5)          sampled trilinearly at x
 visc: v <- v + alpha_pic (u(x) - v)              (PIC blend; alpha_pic = 1 - exp(-nu dt_s))
 ```
 
-The grid is the neighbour interaction: a particle that is pushed raises `rho` in its cell, `grad p` pushes the neighbours, they raise theirs. The linearised equations are the acoustic wave equation with speed `c`, so a pulse at the tip propagates through the shell at `c` and the viscosity term damps it. `c` is a single knob: a crest laps the globe (`2 pi R = 6.3 R`) in `6.3 / c` s. Default `c = 1.6 R/s` (lap 3.9 s, the author's r12 read lap).
+The grid is the neighbour interaction: a particle that is pushed raises `rho` in its cell, `grad p` pushes the neighbours, they raise theirs. The linearised equations are the acoustic wave equation with speed `c`, so a pulse at the tip propagates through the shell at `c` and the viscosity term damps it. `c` is a single knob: a crest laps the globe (`2 pi R = 6.3 R`) in `6.3 / c` s. Default `c = 1.6 R/s` (lap 3.9 s, the owner's r12 read lap).
 
 **F3 Age-rank radial spring (stratification assist, weak).** `F_r = -k_rank (r - r*(age)) x_hat`, with `r*(age)` the age-rank radius already defined in `dots-gpu.js` (`lutAt`), packed so ranks above 0.5 map to 0.88-1.0 R. `k_rank` is small (period of ~4 s) so it only tidies the strata that gravity and buoyancy produce; it never dominates a wave. Toggle for proof: with `k_rank = 0` the layers still form, only slower.
 
@@ -127,7 +127,7 @@ think:  no particles; only the band rates
 
 `n_T` is the outward normal at the tip, `t_T` the unit tip direction of travel, `disc()` a seeded Gaussian offset in the tangent plane. Read particles start just outside the surface and fly in (a fountain striking the ball: "outward = input" is the swell their volume adds plus the pressure they raise); write particles start on the surface and fly along the crust in the chain's direction (around = output).
 
-Token count = force: the momentum injected is `N v0` with `v0` fixed, so a 20k read injects 50x the momentum of a 400 read. The crest height follows from the physics (pressure pulse amplitude ~ injected mass rate / `c`), it is not a formula; the saturation the author asked for ("never big enough to blow up the orb") is physical: the injected particles are part of the fluid, so the mean kinetic energy per particle can never exceed `v0^2 / 2` no matter how big the event, and the wall never has to act.
+Token count = force: the momentum injected is `N v0` with `v0` fixed, so a 20k read injects 50x the momentum of a 400 read. The crest height follows from the physics (pressure pulse amplitude ~ injected mass rate / `c`), it is not a formula; the saturation the owner asked for ("never big enough to blow up the orb") is physical: the injected particles are part of the fluid, so the mean kinetic energy per particle can never exceed `v0^2 / 2` no matter how big the event, and the wall never has to act.
 
 ### 3.4 How the wave emerges, how fast, how it decays
 
@@ -154,7 +154,8 @@ Sleep flag (or idle hold): `g(age)` fades to 0 over 1 s and a uniform gravity `g
 ## 4. Chain <-> fluid honesty
 
 - **Sizes from tokens.** `L_j = share_j x reach x (layer tokens / layer ref)^(1/3)` with the layer token counts the orb reports (`layerFrac`), i.e. the arm's volume scales with its layer's tokens like the shell it stirs. Core arms are the biggest because the core holds the most tokens in a long session.
-- **Rates from token rates.** `omega_j` from `BAND_CFG` as today: an EMA of each band's token rate (read, think, write alike) with the band's time constant, a damped angular momentum. No idle spin constant: at idle the arms coast down on their band tau (core: minutes), which is the gentle idle motion.
+- **Rates: the paddle ladder (physics v1, as built; replaces the token-rate text that stood here).** Layer k of the dot cloud (surface to core, `rho` 1 / .72 / .46 / .14) turns at `Om_k`, the signed swirl of the chain TIP about the attention axis (`stepPhys`, `lab11/fluid-gpu.js`; writes only: a read leaves the tip still, so it spins nothing) averaged over its own time constant. The design, approved by the owner 2026-11-19 (D-ORB-1119a), is the SHORT ladder `tau = [1.5, 4, 8, 15] s` (`?phshort=1`; `orb.physState().tau` reports the ladder a page runs): a write's rotation is gone within about 15 s in every radius shell and nothing accumulates over writes. No idle spin constant: at idle every `Om_k` is 0. The token-rate EMA of `BAND_CFG` (waves.js:24, bands 3 / 45 / 300 s, a damped angular momentum) still sets the ARMS' own `omega_j` and so the tip's swirl, but it is no longer the layer rate of the fluid.
+- *Legacy ladder (before 2026-11-19).* The page ran `tau = [1.5, 8, 40, 200] s` (the owner's 11-11 spec, `GPU.ph.tau` in `lab11/fluid-gpu.js`, still the default until `phshort` becomes the default): its deep shells kept turning for minutes (rigid-rotation e-folds by radius shell 7 / 8 / 10 / 19 / 42 / 45 / 564 s, `(internal note)`) and the rotation accumulated over writes, which is why the short ladder replaced it.
 - **Drawn size = force size.** The overlay draws arm `j` as a segment of length `L_j` with stroke width `2 h_j` in orb units (projected), with a joint dot at `c_{j+1}` and a short arc (30 deg of its circle ahead of the end) showing where it is going. What you see is the paddle; its width is the tube that drags particles; its speed is the velocity they are dragged toward. So big fast arms mean big swirling flow in that layer, by construction.
 - **One frame.** The sim and the overlay both consume `chainGeom(E, S, basis, ...)` once per frame (as r13 does). The tip is at the ball's live edge in the tip direction (`edgeAt`), so the fountain starts where the hand is.
 - **Correlation test** (§7): per layer, the particles' measured angular velocity about `S` vs that layer's arm `omega` must correlate `>= 0.8` on a real feed replay.
@@ -204,7 +205,7 @@ All run by a successor of `pixel-truth.mjs` on the proof page, with the same 96-
 1. **Spawn visibility.** 20k read at t = 1 s, `dur 2 s`: in every frame of the spawn window, the count of particles with `age < 0.3 s` within `0.2 R` of the tip is `>= 90 %` of the particles spawned in that 0.3 s; their mean speed `>= 1.2 R/s` directed inward (`dot(v, -n_T) > 0.6 |v|`). Pixel: the 48x48 px window around the projected tip gains `>= 150` new cyan pixels per frame (brightness > 0.6) for the whole window; before the event it gains `< 10`.
 2. **Wave propagation.** Track the crest as the azimuth (about `S`) of the maximum of the outer-10 % mean radius over the 96 cells, smoothed over 3 frames. From birth to `t + 4 s`: azimuth advances monotonically (allowing 10 deg of jitter) by `>= 270 deg`; its speed is within `+-25 %` of `(c + u_crust) / R_ball`; peak height `>= 4 % R` for 20k, `>= 1 % R` for 400 tokens, `<= 12 % R` for 200k; height at one lap `>= 25 %` of peak (one clear lap), at two laps `<= 25 %`.
 3. **Write chases read.** Read 20k at t = 1 s, write 20k at t = 3 s: the magenta crest azimuth gap to the cyan crest shrinks monotonically and the crests are within 20 deg by `t + 6 s`.
-4. **Chain-fluid correlation (per layer).** On the recorded real session feed (a recorded real session feed), 60 s: for each layer, `omega_layer(t)` = mean over its particles of `(x x v) . S / |x_perp|^2`; Pearson correlation with the layer's arm `omega_j(t)` `>= 0.8`, lag (argmax of cross-correlation) `<= 0.5 s`. Also sign: the fluid never turns against its arm for more than 0.5 s.
+4. **Chain-fluid correlation (per layer).** On the recorded real session feed (`(internal render)`), 60 s: for each layer, `omega_layer(t)` = mean over its particles of `(x x v) . S / |x_perp|^2`; Pearson correlation with the layer's arm `omega_j(t)` `>= 0.8`, lag (argmax of cross-correlation) `<= 0.5 s`. Also sign: the fluid never turns against its arm for more than 0.5 s.
 5. **Layers swirl differently.** Think period with core, mantle, crust rates set to 1 : 2.5 : 7 (BAND_CFG omegas): the measured layer angular velocities are ordered `core < mantle < crust` with ratios within 40 % of the arms' ratios after 5 s.
 6. **Roundness.** Silhouette variation `<= 5 %` idle, `<= 12 %` at any time during a 20k event; no particle beyond `1.15 R_ball` except spawn particles younger than 0.3 s; wall force fires on `< 0.1 %` of particle-steps.
 7. **Energy.** Mean `E` never exceeds `0.5 v0^2`; the thermostat never triggers on the standard script; idle mean speed between `0.02` and `0.10 R/s` with context (never frozen), `< 0.005 R/s` 6 s into sleep.
@@ -246,7 +247,7 @@ What to delete from `lab11` when stage 3 lands (keep until then for A/B):
 | `v_max` | 2.25 R/s | CFL clamp (counted) |
 | `G`, `substeps` | 64, 2 (32, 1 on software GL) | grid, integration |
 
-## 10. Self-check against the author's words
+## 10. Self-check against the owner's words
 
 - "a bunch of particles spawning in and creating a wave": §3.3 spawns real particles with velocity at the tip, §3.4 is the wave they create through pressure; test 1 counts the spawned particles near the tip per frame, test 2 tracks the crest around the globe. The storyboard `02-read-burst.md` shows the fountain, the splash, the crest leaving the tip and lapping.
 - "the cycles are massive and moving fast ... but the surface is still": §3.2 F6 makes every arm a paddle that drags the fluid of its own layer, and §4 ties drawn size to force size; test 4 requires correlation >= 0.8, test 5 requires the layers to turn at the arms' rates. The storyboard `03-think.md` shows the surface speckle shearing as the crust arm speeds up.
@@ -255,4 +256,4 @@ What to delete from `lab11` when stage 3 lands (keep until then for A/B):
 - "one orb, one fluid": one force law for both colours; colour is only the particle's kind.
 - "layers are time, slow black hole": F1's age-weighted gravity sediments old tokens to the core.
 - "never frozen, never fake": idle motion is coasting arms, pair-force dance and sedimentation; "sleep settles": a physical heap.
-- "the tokens wait on deck" (6a+++): dropped; the tip itself is the spawn point (author's default) and a deck would be a pinned region again. Can be revisited as a spawn-point option that queues the fountain, not pins dots.
+- "the tokens wait on deck" (6a+++): dropped; the tip itself is the spawn point (owner's default) and a deck would be a pinned region again. Can be revisited as a spawn-point option that queues the fountain, not pins dots.

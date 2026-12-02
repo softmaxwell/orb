@@ -94,5 +94,5 @@ ok(j1 === j2, `chain JSON round-trips exactly (${j1.length} chars, ${E.spec.leng
   ok(p1k > 0.08 && w1k > 0.05, `a 1k-token action moves the table the GL layer reads by up to ${p1k.toFixed(3)} R (read) / ${w1k.toFixed(3)} R (write): clearly visible (> 0.05 R; S21 linear calibration: 1k tokens = 0.10 R read)`);
   ok(p20k > p1k * 1.4 && p10 < p1k * 0.2 && p10 > 0.0005, `20k tokens is clearly bigger (${p20k.toFixed(3)} R), 10 tokens is tiny but present (${p10.toFixed(3)} R)`);
   const E = new WaveEngine({ restArms: 0 }); for (let i = 0; i < 60 * 40; i++) E.advance(1 / 60); ok(E.surfaces(96).R.every((v) => Math.abs(v - 1) < 1e-9), 'idle relaxes: no action, no displacement');
-  const d = readFileSync(new URL('./dash.js', import.meta.url), 'utf8'); ok(/orb\.setDriver\(chainGeomNow\(ax0\)\)/.test(d) && /orb\.addCall\(rec\.kind, rec\.tok/.test(d), 'dash wiring: every frame feeds the engine tables to the sand, every action becomes one addCall'); }
+  const d = readFileSync(new URL('./dash.js', import.meta.url), 'utf8'); ok(/lastGeom = chainGeomNow\(ax0\); orb\.setDriver\(lastGeom\)/.test(d) && /orb\.addCall\(rec\.kind, rec\.tok/.test(d), 'dash wiring: every frame feeds the engine tables to the sand, every action becomes one addCall'); }
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
