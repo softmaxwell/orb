@@ -719,7 +719,7 @@ function buildGLOrb(canvas, opt = {}) {
   function restoreSnapshot(s0) {
     if (!s0) return false; const s = deepClone(s0); s.surf = s0.surf; s.std = s0.std;   // surf / std copy themselves
     fillBase(s.T.NR, s.T.NW);   // the GPU half: the dots come back as the resident context at rest (their CPU bookkeeping is overwritten below)
-    { const live0 = { T, ledger, queue, pulses, ringLog, evs, band, omL, PHs, pdrv, EPS, DFS, EM, Esym, PR, VW, JT, lastSpawn, layerFrac, layerTok, tokRef, ranges }; for (const k in live0) RI(live0[k], s[k]); }
+    { const live0 = { T, ledger, queue, pulses, ringLog, evs, band, omL, PHs, pdrv, EPS, DFS, EM, Esym, PR, VW, JT, lastSpawn, layerFrac, layerTok, tokRef, ranges }; for (const k in live0) if (s[k] !== undefined) RI(live0[k], s[k]); }   // a PRECOMPUTED checkpoint leaves out `ranges` (the GPU dots' slot bookkeeping, one entry per spawn step: 50k+ entries; it only places dots, and the dots are re-laid at rest, with fillBase's single range, anyway)
     pad.n.set(s.pad.n); pad.p.set(s.pad.p); RI(pad.info, s.pad.info); if (s.fields) for (let i = 0; i < fields.length; i++) RI(fields[i], s.fields[i]);
     const c = s.sc; axisT = c.axisT; axisSet = c.axisSet; subjDir = c.subjDir; tip = c.tip; tipV = c.tipV; RI(drv, c.drv); axis = c.axis; now = c.now; live = c.live; head = c.head; ratio = c.ratio; Rscale = c.Rscale; Vref = c.Vref; mode = c.mode; Rs = c.Rs; nSteps = c.nSteps; seq = c.seq; rng = c.rng >>> 0; idleV = c.idleV; rp = c.rp;
     if (surf && s.surf) surf.restore(s.surf); if (SHC && s.shc) SHC.restoreSnap(s.shc); if (STD && s.std) STD.restore(s.std);
