@@ -42,7 +42,7 @@ export function createPlayer({ calls, buildPlan, emit }) {
     begin(s0) { ({ plan } = buildPlan(calls, s0)); from = s0; syncT = s0; i = 0; exact = s0 === 0; return plan.length; },   // calls active at s0 are carried in by buildPlan
     snap() { return { syncT, i, from }; },   // the player's state: its clock and how many plan items were pushed (the plan itself is a pure function of `from`)
     restoreSnap(c) { if (!plan.length || c.from !== from) api.begin(c.from); syncT = c.syncT; i = c.i; exact = from === 0; },
-    canContinue(t) { return plan.length > 0 && t >= syncT - 1e-9 && t - syncT <= FF_CONT_MAX; },
+    canContinue(t) { return plan.length > 0 && t > syncT - FF_DT + 1e-6 && t - syncT <= FF_CONT_MAX; },   // a seek to the time the orb has just landed on (it overshoots t by less than one step) is zero steps from here, not a restore
     stepsTo(t, dt = FF_DT) { return Math.max(0, Math.ceil((t - syncT) / dt - 1e-6)); },
     // one engine step of `ahead` engine seconds at `speed` trace-seconds per engine second: events whose start falls inside it are pushed at their exact scheduled engine time
     pump(ahead, speed, engT) { const t1 = syncT + ahead * speed; let n = 0;
@@ -55,7 +55,7 @@ export function createPlayer({ calls, buildPlan, emit }) {
 // ---------- clock compensation ----------
 // orb clock reading { t, wall (ms, absolute), playing, speed }: the trace time NOW is the reading plus the time that passed since, at the orb's speed, while it plays
 export const orbNowOf = (clk, nowMs) => (clk ? clk.t + (clk.playing ? Math.max(0, nowMs - clk.wall) / 1000 * (clk.speed || 1) : 0) : null);
-export const syncTol = (speed) => 0.5 + 0.25 * Math.max(1, speed);   // s: the readings are 10 Hz, the playhead is drawn at 60 Hz
+export const syncTol = () => 0.6;   // s: the readings are 10 Hz, the playhead is drawn at 60 Hz. The orb now steps at the playback rate itself (playbackSteps), so the tolerance no longer grows with the speed
 // verdict for the "orb synced" badge: d = orb (age-compensated) minus playhead; ok only when the engine is not rebuilding, agrees on play state, is within tolerance and the reading is fresh
 export function syncVerdict({ clk, nowMs, playT, playOn, speed }) {
   if (!clk) return { ok: false, d: null, why: 'loading' };
@@ -70,7 +70,22 @@ export function syncVerdict({ clk, nowMs, playT, playOn, speed }) {
 export const RESEEK_COOL = 8000;
 export const needReseek = ({ d, speed, lastSeekMs, nowMs, settling }) => !settling && d != null && Math.abs(d) > 6 * Math.max(1, speed) && nowMs - lastSeekMs > RESEEK_COOL;
 // the playhead never runs ahead of an orb that cannot keep up (slow GPU): it waits at most LEAD s ahead of the orb's own simulated time
-export const pacedPlayT = (playT, orbNow, speed, lead = 0.5) => (orbNow == null ? playT : Math.min(playT, orbNow + lead * Math.max(1, speed)));
+export const pacedPlayT = (playT, orbNow, speed, lead = 0.4) => (orbNow == null ? playT : Math.min(playT, orbNow + lead));   // codex tl3 #2: the lead is 0.4 trace-s at EVERY speed (it used to scale to 8 s at 16x): the orb is the master clock while playing
+
+// ---------- playback: the orb steps its simulation at the playback rate ----------
+// codex tl3 #2: at 4x / 16x the orb used to run its normal frames and squeeze the events in time (clock-only sync: the surface, ripples and dye then differ from a 1x seek). Now every playback frame runs
+// `want` FIXED 1/60 s engine steps (the very steps a seek runs), want = wall seconds x speed x 60 (the fraction carried over), limited by what this machine can step in budgetMs per frame. When it cannot
+// keep up the orb simply advances less: `rate` (trace seconds per wall second it really reaches, smoothed) says so, the playhead follows the orb's clock, and the page prints "orb runs at 3.4x (16x asked)".
+export const PB_BUDGET_MS = 12, PB_MAX_STEPS = 600;
+export function playbackSteps(st, wallDt, speed, msStep, budgetMs = PB_BUDGET_MS) {   // st = { acc, rate } (mutated); returns the steps to run this frame
+  const dtw = Math.max(0, Math.min(0.1, wallDt)); st.acc += dtw * Math.max(0.05, speed) * 60;
+  const cap = Math.max(1, Math.min(PB_MAX_STEPS, Math.floor(budgetMs / Math.max(0.05, msStep)))), want = Math.floor(st.acc), k = Math.min(want, cap);
+  st.acc -= k; if (st.acc > cap) st.acc = cap;   // an unaffordable backlog is dropped (the orb's own clock is what the page shows), never a spiral
+  if (dtw > 0) st.rate = (st.rate == null ? k * FF_DT / dtw : st.rate * 0.9 + 0.1 * (k * FF_DT / dtw));
+  return k;
+}
+// the checkpoint a seek to t starts from: the latest saved state at least 5 ms before t (so a seek always runs at least one step: gridV, the skin rate, is rebuilt by it). cks: sorted times (the .ck.json index).
+export function pickCkIdx(cks, t) { let lo = 0, hi = cks.length; const lim = t - 0.005; while (lo < hi) { const m = (lo + hi) >> 1; if (cks[m] <= lim) lo = m + 1; else hi = m; } return lo - 1; }
 
 // ---------- scrub bar resolution ----------
 export const scrubMax = (span) => Math.min(2000000, Math.max(1000, Math.ceil(span * 10)));   // <= 0.1 s per step whatever the session length (a 40 h session: 1.5 M steps over 147 k s)

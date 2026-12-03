@@ -1,0 +1,96 @@
+# Orb session timeline
+
+The timeline puts eight sample AI-agent work sessions on one time axis, so you can see what the agent did, what it was trying to do, how an outside observer judged it, and what the orb showed at each moment.
+
+**Open it:** serve the repo root with any static server (`python3 -m http.server 9030`) and open `timeline.html`. `?s=<id>` picks a session. There is no build step.
+
+## Controls
+- **Where it opens:** each session opens ZOOMED into a computed interesting moment (the busiest 3 min that holds an activity change; `timeline-core.js interestingWindow`), never the whole span. **★ interesting** (key `I`) returns there; **whole session** (`0` / `Home`) shows everything.
+- **Moving around:** the overview strip above the lanes shows the whole session; drag its amber box or click to jump. Wheel or pinch zooms around the cursor (5 s .. whole session, never locked), shift-wheel or drag pans. Keys: `←` `→` pan, `+` `−` zoom, `[` `]` previous / next event (activity or state change, error cluster, candidate moment, end of a long idle), `,` `.` previous / next call, `Space` play.
+- **Playback:** 0.5×, 1×, 4×, 16×. The view follows the playhead.
+- **Panel tabs:** *Now* (every lane's value at the playhead or cursor, plus numbers for the visible window); *Moments* (ranked candidates: bursts, rated-thrashy windows, stuck / backtracking stretches, error clusters, long idle; click to zoom); *Compare* (pin A and B with the `A` / `B` keys: an orb frame and every lane's values side by side); *Range* (shift-drag on the lanes: duration, calls, tokens, tool mix, intention mix, mean perceived; name the state from a fixed list; **export JSON**; **copy link**).
+- **Links:** the URL hash always holds the view: `#s=<id>&t=<playhead s>&z=<span s>&v=<view start>[&A=&B=&sel=a-b&n=<state name>]`. `?s=<id>` still works.
+- **Lane info:** the ⓘ in each lane's label opens what it is, its units and how it was made. **How to read · caveats** opens the full key and caveats.
+- **The orb panel:** the real orb page (`index.html?v2=1&replay=<id>&sync=1`), steered to the playhead by `postMessage` (`{type:'orb-sync', t, speed, playing, seek}`; it answers `{type:'orb-clock', t, playing, settling}` every 250 ms). In sync mode the replay runs on the trace clock 1:1 (no idle compression, no loop, `replay.js buildPlan(..., cap = Infinity)`), pausing freezes the whole orb, and a jump while paused replays the 1.5 s before the target and freezes on it. The indicator under the orb is green ("orb synced") only within ±0.5 s.
+  - After a jump the orb starts from rest at the new point, so its first seconds are calmer than the true state.
+
+## Sessions
+| id | lane class | span | what it is |
+|---|---|---|---|
+| 9e78ef2d11b9 | coding | 4.6 h | coding / coordination session |
+| 79f54f3d54e6 | ops | 13.5 h | operations session |
+| 8476d561099d | games_dev | 40.9 h | game-development session (long idle gaps; 133 h of pauses over 15 min were cut by the extractor) |
+| 2052fff1b8e8 | game_blockgame (mind) | 1.8 h | the game agent's "mind" transcript |
+| 489021dc76e8 | game_blockgame (mind) | 6 min | the game agent's "mind" transcript |
+| c6a598d5b986 | game_blockgame (mind) | 18 min | the game agent's "mind" transcript |
+| cc_42 | coding (demo) | 3 min | the orb's standard demo window, from 26:35 |
+| game-75527e70093b | game_blockgame (play) | 34 min | one real a block-building game play session, action by action |
+
+## Lanes (top to bottom)
+- **Calls:** one bar per model call.
+  - Up (cyan): the fresh input tokens, which are the prompt minus its cached part.
+  - Down (magenta): the output tokens. The bar's width is the call's duration.
+  - Both use a log scale. Play sessions have no token counts, so their bars are brain decisions sized in action-equivalents.
+- **Tools:** one tick per tool call, placed at the end of the call that issued it. A faint bar runs to the tool's result where that is known. Errors are red, full-height ticks.
+  - Tool names are generic the coding agent names only. The task tracker shows as `tracker`, browser automation as `browser`, and anything else as `other`.
+  - The play session shows **game actions** in this lane instead: movement, mining, building, crafting, combat and think. Height is the action's size and controller reflexes are faint. Failed actions are red, and dots mark when a task succeeded or failed.
+- **Intentions:** what the agent was doing (the activity), as coloured bands. Opacity is the labeler's confidence, and a thin strip underneath shows progress: advancing, stuck, backtracking or unclear. Hovering also shows the goal kind (fix_bug, build_feature, ops, and so on).
+- **Perceived:** how an outside observer judged each 60 s window.
+  - The line runs from thrash (1, frantic churn) to chill (7, calm and steady). White is the median of the log raters; amber is the median of the vision raters.
+  - The band underneath is the log raters' state: productive, stuck, looping, idle/waiting, or split when they disagree.
+  - Hovering also shows focus↔scatter and confidence↔hedging.
+- **Orb channels:** the orb's own internal signals, from the real simulation run headlessly on the same session at 2 Hz. Each row is scaled to its session maximum.
+  - tip push: how far the arm chain's tip pushes the surface out, in orb radii;
+  - read dye / write dye: the cyan and magenta dye still visible, as deposited mass that fades with a 10 s time constant;
+  - skin motion (surface energy) and ripples (typical ring-wave height, root-mean-square, in orb radii);
+  - swirl: the rotation of the whole orb, in rad/s;
+  - context: the tokens held, taken from the latest call's prompt size. This is blank for play sessions;
+  - aspect: how egg-shaped the orb is.
+  - Shaded stretches mean the agent was idle for more than 60 s and the whole orb (surface, swirl, tip filters) had settled, so the simulation COASTS: the engine keeps integrating (the swirl winds down exactly as on the page) while the settled surface holds. Those stretches are stored compactly (`orb.ff.rest`) and drawn dashed; nothing is skipped or invented. The surface forcing uses the page's own law, including the event gate (`chain3d.js eventGate`).
+
+## How the intentions and perception were produced
+- **Activity labels:** one blind AI labeler (an AI model) read a local, never-shared packet per segment. A segment is at most 120 s or 15 calls. The packet held the ordered actions with neutral descriptions, result sizes, ok/error, the timing and short reasoning snippets. Only the labels were kept.
+- **Outside ratings:** independent blind AI raters each scored 60 s windows. Log raters (two AI models) read the same kind of packets; vision raters (two AI models) saw only filmstrips of the orb. None of them saw the activity labels or each other's scores.
+  - The vision raters cover only the ~3 windows per session that the owner also rated.
+  - The owner's own ratings are not included in this export.
+- **Timing:** most call start times and durations are **estimated** from the transcripts. Transcripts record when a call ended, not when it started.
+  - Play-session brain-decision durations are population medians, not measurements.
+  - The clock starts at zero at the first call. Real dates and times are not in the data.
+
+## Known caveats
+- **Mind sessions are mostly code editing:** the game-agent "mind" sessions are the agent's own transcript. Much of what it does there is editing its own code and plans, not playing. The play session is the real in-game record.
+- **Raters miss "stuck":** compared with a human on 20 windows, the AI raters see far less stuck or looping behaviour (the human saw 8 of 20). They seem to trust the agent's confident narration. Treat a "productive" stretch with healthy suspicion.
+- **Scatter is read inversely from the orb:** the AI viewers read big orange loops and chain jumps as "scattered". The human read scatter from burstiness and momentum. The two anti-correlate (r = -0.40). Confidence vs hedging was not legible from the orb to anyone.
+- **Thrash↔chill is the reliable scale:** it is the only scale that holds up. The human and the vision raters agree at r = 0.81, and the log raters reach r = 0.62.
+- **Small, single-vendor rater pool:** every rater is an AI model from one vendor, so their agreement may be inflated by shared bias.
+- **The orb panel is exact, not approximate (c3 fix):** it is the real orb page, stepped in fixed 1/60 s steps from a state SAVED at export time (see "Checkpoints"). A jump to any time restores the nearest saved state and steps at most a couple of seconds on, so it equals a straight replay from the session start: bit for bit in the exporter's Node run (`ck-build.mjs` verifies random seeks of every session against the straight replay's state hash; `ck-codec.test.mjs`), and to floating-point rounding (largest difference over the whole state tree < 1e-8) in the browser, where a second JavaScript engine does the stepping (`workbench/proof-timeline/verify-c3.mjs`). Playback at 0.5x / 1x / 4x / 16x runs the same fixed steps, only more or fewer per wall second; when the machine cannot step 16x per second the status line says how fast the orb really runs and the playhead follows it. If a session's checkpoint file is missing the page says "APPROXIMATE" instead (the old warm-up). The orb channel rows are the full uncompressed simulation on the trace clock (a model, see the lane's i).
+- **Links round to 0.1 s:** the address bar stores the playhead, the view, the pins A / B and the selection to a tenth of a second, so a pasted link can differ from the original view by up to 0.05 s (a pin's saved frame is then taken at the rounded time). That is deliberate: short links, and a tenth of a second is below what the 2 Hz orb rows resolve.
+
+## Checkpoints (precomputed orb states)
+`dataset/export_timeline.py` runs `ck-build.mjs` for every session (resumable; `ck-all.mjs` runs all at 4 processes): the real `fluid-gpu.js` orb on a mock WebGL context (`orb-node.mjs`, configured exactly as the orb page runs it: `ck-page.json` is its parameters and ?query captured from the page by `workbench/proof-timeline/capture-page.mjs`; every pushed event also feeds the orb's sand, as dash.js's OBS hook does) is stepped from the session start in the page's own fixed 1/60 s steps and its whole simulation state (`timeline-ff.js pageSnapshot`) is saved whenever the steps since the last save have cost about 2.5 s of CPU: a busy orb (the skin moves; its bake is ~5 ms a step) every few trace seconds, a settled one (0.4 ms a step) every minute or so. States are encoded by `ck-codec.js` (lossless JSON + binary, shared objects kept), 16 to a gzipped shard, `timeline-data/ck/<id>.ck.json` (index: times, shard sizes, verification hashes) + `<id>.ck.<n>.bin.gz`. Left out, with no effect on the simulation: `gridHp` / `gridV` (re-baked from the restored skin / overwritten by the first step) and `E.hist` (the debug panel's tip trail). A seek = fetch one shard, restore, step to the playhead (replay.js `goTo`). `node ck-build.mjs <id> --verify --out timeline-data/ck` re-checks a session against its recorded straight-replay hashes.
+
+## Files
+- `timeline.html`, `timeline.js` (drawing, interaction, orb sync), `timeline-core.js` (pure logic: default window, moments, events, LOD bins, aggregates, export, links, labels; Node-tested by `timeline.test.mjs`), `timeline-sim.mjs` (orb channels), `timeline-data/` (bundles + index).
+- The picker's descriptive labels come from `index.json`'s `focus` (the dominant activity group, from the labeler's time-weighted mix; `export_timeline.py profile()`) and `mix` (top-3 activities). `python3 -I dataset/export_timeline.py --index` rebuilds only the index and the served trace copies.
+- Each bundle's `clock` carries `gap_cap_s`, `gaps_removed_s`, `gaps_capped` where the extractor shortened long pauses; the page shows them as a badge.
+- The embedded orb fetches `traces/<id>.json`: a SANITIZED copy (`served_trace()`: sizes, timings, generic tool names; no notes, no `mcp__*` names). The play session's copy is served there too.
+
+## What's in the data (privacy)
+Each bundle (`timeline-data/<id>.json`) holds only:
+- call sizes and timings;
+- generic tool names and ok/error;
+- the activity, goal-kind and progress enums;
+- rater scores;
+- game action enums;
+- orb channel numbers.
+
+It holds no transcript text, file paths, project names, people or real timestamps. Every file is validated against an allow-list (`dataset/scrub.py`, role `timeline`).
+
+## A question for you
+**Help name the states a cogent can be in while it works, and how each should look on the orb.**
+
+The raw material is all here. Activity says what it was doing, perceived says how it came across, and the orb lanes show what we currently render. Candidate states could be "deep in a long write", "reading around", "stuck retrying", "waiting on a person" and "delegating". Some questions to start from:
+- Which states can you tell apart in the traces?
+- Which ones does the orb already show?
+- Which ones does it blur together? Waiting vs stalled is a known one.
+- What motion, colour or shape would make each state readable at a glance?

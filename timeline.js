@@ -1,0 +1,451 @@
+// lab11/timeline.js: the SESSION TIMELINE page (timeline.html). Reads timeline-data/index.json + timeline-data/<id>.json (dataset/export_timeline.py; format in TIMELINE-README.md)
+// and stacks every lane on ONE time axis (the trace clock, seconds since the session's first call; real timestamps never exist in the data). Pure logic lives in timeline-core.js.
+// Navigation: opens ZOOMED into a computed interesting moment; overview minimap (drag the box); wheel / pinch zoom (5 s .. whole session, never locked); drag pan; keys.
+// Level of detail: zoomed out, calls and tools are aggregated per pixel bin (summed tokens / tool density) instead of overpainting; labels only where they fit.
+// Orb: the embedded replay (index.html?v2=1&replay=<id>&sync=1) runs on the trace clock 1:1 (no idle compression) and is steered by postMessage {type:'orb-sync'};
+//   it answers {type:'orb-clock', t (the ENGINE's simulated time), wall (when it was read), playing, settling} every 100 ms. "orb synced" is green only when the AGE-COMPENSATED clock is within tolerance, not settling, same play state
+//   (timeline-ff.js syncVerdict). A seek rebuilds the state by fast-forward (replay.js); pause freezes it; the playhead waits for an orb that cannot keep up. Nothing here sends data off the machine.
+import * as C from './timeline-core.js'; import * as F from './timeline-ff.js';
+const { ORB, fmt, fmtDur, kfmt, human } = C;
+const $ = (id) => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), mini = $('mini'), mx = mini.getContext('2d');
+const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#8d97ab', grid: '#1a2030', text: '#d5dbe7', err: '#ff5c5c', bg: '#0a0c12', row: '#0e1219', trans: '#e8edf7' };
+const ACT = { planning: '#a78bfa', reviewing: '#8b7bd8', reading_code: '#3d9dff', searching: '#5cc8ff', editing: '#ff3ddf', writing_docs: '#d36bd0', running_tests: '#ffc446', running_commands: '#f59e0b',
+  debugging: '#ff6b4a', delegating: '#2dd4bf', researching_web: '#4ade80', waiting_on_user: '#5b6474', waiting_on_tool: '#6b7280', idle: '#3f4856',
+  exploring: '#38bdf8', navigating: '#22a3c9', gathering: '#eab308', crafting: '#f59e0b', building: '#fb923c', combat: '#ef4444', socialising: '#c084fc', following_instructions: '#a78bfa', idle_in_world: '#3f4856' };
+const PROG = { advancing: '#4ade80', stuck: '#ff4d4d', backtracking: '#fb923c', unclear: '#4b5563' };
+const STATE = C.STATE_COL;
+const TOOL = { Bash: '#f59e0b', Read: '#3d9dff', Grep: '#5cc8ff', Glob: '#5cc8ff', LS: '#5cc8ff', Edit: '#ff3ddf', MultiEdit: '#ff3ddf', Write: '#d36bd0', NotebookEdit: '#d36bd0',
+  Agent: '#2dd4bf', Task: '#2dd4bf', SendMessage: '#14b8a6', tracker: '#a78bfa', browser: '#4ade80', WebFetch: '#4ade80', WebSearch: '#4ade80', ToolSearch: '#94a3b8', TodoWrite: '#94a3b8', other: '#64748b' };
+const KIND = { movement: '#64748b', mining: '#eab308', building: '#fb923c', crafting: '#f59e0b', combat: '#ef4444', chat: '#c084fc', think: '#ffffff' };
+const MOMC = { burst: '#3ddfff', thrash: '#ff6b4a', stuck: '#fb923c', errors: '#ff5c5c', idle: '#8d97ab' };
+const LABW = 150, PADR = 10, MINIH = 46;
+let IX = null, E = null, S = null, ROWS = [], view = { a: 0, b: 1 }, play = { on: false, speed: 1, t: 0, last: 0 }, hover = null, W = 800, H = 600, dpr = 1;
+let MS = [], EVS = [], DEF = null, sel = null, pins = { A: null, B: null, snapA: null, snapB: null }, tab = 'now', names = [], orbClk = null, restoring = false, pauseAdopt = false, lastSeekMs = 0;
+const nowAbs = () => performance.timeOrigin + performance.now();
+const PW = () => W - LABW - PADR;
+const X = (t) => LABW + (t - view.a) / (view.b - view.a) * PW(), T = (x) => view.a + (x - LABW) / PW() * (view.b - view.a);   // ONE time-to-x mapping for every lane
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- lane meta (gutter labels + info popovers) ----------
+const INFO = {
+  calls: () => ({ h: S.size_unit === 'tokens' ? 'Calls: model calls' : 'Brain calls: decisions', p: S.size_unit === 'tokens' ? ['One bar per model call. Up (cyan) = new input tokens: the prompt minus the part reused from cache. Down (magenta) = output tokens, drawn from 0.3 s after the call starts for its duration (a call that logged under 0.3 s still lasts 0.3 s, as the orb is given it).', 'Zoomed out, calls are summed per pixel bin (the rule is printed in the lane); several tool calls at the same instant are stacked in the tools lane and counted (×n).']
+    : ['One bar per brain decision of the game agent, sized in action-equivalents (not tokens).'], u: 'Units: tokens. One bar per call is log scale; summed per-pixel bars (zoomed out) are square-root scale; the max is printed. How made: counted from the transcript; start times and durations are estimated.' }),
+  tools: () => (S.actions ? { h: 'Game actions', p: ['One bar per in-game action: movement, mining, building, crafting, combat; white = a brain decision. Height = action size; faint = controller reflexes; red = failed. Dots: task succeeded (green) / failed (red).'], u: 'How made: the game agent\'s own action log (enums only).' }
+    : { h: 'Tools', p: ['One tick per tool call, at the end of the call that issued it; a faint bar runs to its result. Red, full-height = error.', 'Zoomed out: a density band (height = tool calls per bin, colour = the commonest tool; red caps = errors).'], u: 'Generic tool names only (task tracker = "tracker", browser automation = "browser", anything else = "other").' }),
+  intent: () => ({ h: 'Intentions: what it was doing', p: ['Coloured bands = the activity (editing, debugging, running commands ...). Opacity = labeler confidence. The thin strip underneath = progress: green advancing, red stuck, orange backtracking, grey unclear. ▼ on the axis = an activity change.'], u: 'How made: one blind AI activity labeler (an AI model) read a private packet per segment (≤120 s or 15 calls) and returned only enums.' }),
+  perceived: () => ({ h: 'Perceived: how it came across', p: ['Each rated 60 s window, from 1 = thrash (frantic churn) to 7 = chill (calm and steady). ● white = log raters (read the action log); ◆ amber = vision raters (saw only orb filmstrips). Dashed = not rated in between.', 'Band below = the log raters\' state: productive, stuck, looping, idle/waiting; hatched = the raters split.'], u: 'How made: blind AI raters (two AI models), medians; owner ratings excluded. Raters under-report "stuck" (see caveats).' }),
+  orb: (r) => { const o = ORB.find((x) => x[0] === r.ch); return { h: 'Orb: ' + o[1], p: [o[4] + '.', 'Row scaled to its session maximum (printed, with its unit: R = orb radii, pu = puff units, au = arbitrary units). Shaded = the agent idle over 60 s, orb at rest.'], u: 'How made: a MODEL of the orb: the orb\'s own animation code (its wave motion and skin physics) run without a screen on this session\'s calls, sampled at 2 samples per second (lab11/timeline-sim.mjs). It is not the embedded orb itself: overlapping colour puffs are added up here but merged in the orb, and the arm\'s slow start-up ramp is not copied. Timing and size agree; do not read it pixel for pixel.' }; },
+  mini: () => ({ h: 'Overview', p: ['The whole session: call density (top), activity colours (bottom), candidate moments (ticks). The amber box is the part shown in the lanes: drag it, or click anywhere to jump.'], u: '' }),
+};
+function rowsFor(avail) {
+  const tk = S.size_unit === 'tokens', ra = !!S.ratings, ac = !!S.activity;
+  const base = [{ k: 'axis', h: 22, min: 22 }, { k: 'calls', h: 72, min: 44, name: tk ? 'calls' : 'brain calls', sub: tk ? 'tokens: ↑ new in · ↓ out' : 'decisions · action size' },
+    { k: 'tools', h: 44, min: 28, name: S.actions ? 'game actions' : 'tools', sub: S.actions ? 'red = failed' : 'tool calls · red = error' },
+    { k: 'intent', h: ac ? 46 : 22, min: ac ? 34 : 22, name: 'intentions', sub: ac ? 'by an AI labeler · strip = progress' : 'none for this session' },
+    { k: 'perceived', h: ra ? 74 : 22, min: ra ? 58 : 22, name: 'perceived', sub: ra ? 'AI raters, 1 to 7' : 'none for this session' },
+    ...ORB.map(([k, nm, u]) => ({ k: 'orb', ch: k, h: 28, min: 20, name: nm, sub: u }))];
+  const gaps = (base.length - 1) * 3, sum = base.reduce((a, r) => a + r.h, 0), f = Math.max(0.3, Math.min(2.2, (avail - gaps - 6) / sum));
+  let y = 0; for (const r of base) { r.h = Math.round(r.k === 'axis' || (r.k === 'intent' && !ac) || (r.k === 'perceived' && !ra) ? r.h : Math.max(r.min, r.h * f)); r.y = y; y += r.h + (r.k === 'axis' ? 0 : 3); }   // every lane keeps a readable minimum; the canvas may then be taller than the pane only on a very short window
+  H = y + 4; return base;
+}
+
+// ---------- data ----------
+let loadSeq = 0;
+async function load(id, h = null) {
+  const mine = ++loadSeq; const E1 = IX.sessions.find((s) => s.id === id), S1 = C.prep(await (await fetch(`timeline-data/${id}.json`)).json());
+  if (mine !== loadSeq) return;   // threshold tl3 #6: a faster later pick wins; an older fetch finishing last never overwrites the session on screen
+  E = E1; S = S1;
+  MS = C.moments(S); EVS = C.eventTimes(S, MS); DEF = C.interestingWindow(S); sel = null; pins = { A: null, B: null, snapA: null, snapB: null }; names = [];
+  $('lane').textContent = C.sessionLabel(E).short + (S.clock.est_timing ? ' · est. timing' : '');   // screen-reader / test hook: the honest session class
+  $('timingbadge').textContent = S.clock.est_timing ? 'estimated timing' : 'measured timing';
+  const gb = $('gapbadge'); gb.hidden = !(S.clock.gaps_removed_s > 0); if (!gb.hidden) { gb.textContent = `${S.clock.gaps_capped} pauses > ${Math.round(S.clock.gap_cap_s / 60)} min cut to ${Math.round(S.clock.gap_cap_s / 60)} min (${fmtDur(S.clock.gaps_removed_s)} removed)`; gb.title = 'The trace extractor shortened every pause longer than 15 minutes to 15 minutes, so the clock shows less elapsed time than really passed. Real elapsed time: about ' + fmtDur(S.hi - S.lo + S.clock.gaps_removed_s) + '.'; }
+  view = { a: DEF.a, b: DEF.b }; play.t = DEF.t;
+  if (h && h.s === id) { if (h.z) { const c = h.v != null ? h.v + h.z / 2 : h.t != null ? h.t : (DEF.a + DEF.b) / 2; view = C.clampView({ a: c - h.z / 2, b: c + h.z / 2 }, S.lo, S.hi); }
+    if (h.t != null) play.t = Math.max(S.lo, Math.min(S.hi, h.t)); pins.A = h.A; pins.B = h.B; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); }
+  $('scrub').max = F.scrubMax(S.hi - S.lo);
+  pinsPending = pins.A != null || pins.B != null; restoring = false;
+  layout(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
+}
+
+// ---------- orb (postMessage sync) ----------
+let orbReady = false, pinsPending = false;
+function orbLoad(t = play.t) {   // a fresh orb page: no state from what was shown before; it fast-forwards to `from` itself (replay.js)
+  orbReady = false; orbClk = null; lastSeekMs = performance.now(); $('orb').style.visibility = 'hidden'; setSync();   // hidden until the embed has loaded and its overlays are off: no flash of its own text
+  $('orb').src = `index.html?v2=1&replay=${encodeURIComponent(S.replay)}&sync=1&from=${t.toFixed(2)}&len=1000000&speed=${play.speed}&playing=${play.on ? 1 : 0}`;
+}
+$('orb').addEventListener('load', () => {
+  try { const d = $('orb').contentDocument, st = d.createElement('style');   // the embed shows the orb only: its own text overlays (replay badge, debug chip, HUD) are hidden, so nothing prints over anything
+    st.textContent = '#replaybadge,#dbgchip,#dbg,#dbgtabs,#dbghud,#f3hint,#hud,#toast,#btbadge,#edBanner{display:none!important}'; d.head.appendChild(st); } catch (e) { /* same-origin only */ }
+  orbReady = true; $('orb').style.visibility = ''; orbSend(true);
+});
+function orbSend(seek = false, t = play.t) { if (!orbReady || !S) return; if (seek) lastSeekMs = performance.now(); $('orb').contentWindow.postMessage({ type: 'orb-sync', t, speed: play.speed, playing: play.on, seek }, location.origin); }
+const verdict = () => F.syncVerdict({ clk: orbClk, nowMs: nowAbs(), playT: play.t, playOn: play.on, speed: play.speed });
+window.addEventListener('message', (ev) => { if (ev.origin !== location.origin || !ev.data) return; const m = ev.data;
+  if (m.type === 'orb-need-reload') { if (!restoring) orbLoad(play.t); return; }   // the orb cannot continue to that time from its state: a fresh page replays it from the start
+  if (m.type !== 'orb-clock' || !Number.isFinite(+m.t)) return;
+  orbClk = { t: +m.t, wall: +m.wall || nowAbs(), playing: !!m.playing, speed: +m.speed || 1, asked: +m.asked || +m.speed || 1, rate: m.rate != null ? +m.rate : null, settling: !!m.settling, ff: m.ff || null, built: m.built || null, pre: m.pre || null, ck: m.ck || null };
+  if (pauseAdopt && !play.on && m.ack && !m.settling && Math.abs(m.t - play.t) < 4 * Math.max(1, play.speed)) { pauseAdopt = false; play.t = Math.max(S.lo, Math.min(S.hi, m.t)); draw(); hashSoon(); }   // the paused orb froze at ITS time: the playhead shows exactly that
+  const v = verdict(); if (!restoring && !seekPend && F.needReseek({ d: v.d, speed: play.speed, lastSeekMs, nowMs: nowAbs(), settling: orbClk.settling })) orbSend(true);
+  if (pinsPending && orbReady && !orbClk.settling && !restoring) { pinsPending = false; restorePins(); }
+  setSync(); });
+function setSync() {
+  const el = $('sync'); if (!orbReady || !orbClk) { el.className = 'off'; el.innerHTML = '<i></i>orb: loading the replay'; return; }
+  const v = verdict(), c = orbClk, b = c.built;
+  // how the orb got to this state, in plain words: a saved state is fetched and stepped on (exact), or the previous state was stepped on (exact); only a missing saved-state file ever gives "approximate"
+  const how = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
+    : `APPROXIMATE: no saved-state file for this session, so the orb was rebuilt from only the previous ${Math.round(b.warm)} s of events (its swirl and colour history are not the true ones)`) : '';
+  const slow = play.on && c.playing && c.rate != null && c.asked > 1 && c.rate < 0.85 * c.asked ? `orb runs at ${c.rate.toFixed(1)}× (${c.asked}× asked): it takes every 1/60 s step, so this machine cannot go faster; the playhead follows it` : '';
+  const msg = restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
+  $('orbwrap').classList.toggle('busy', !!c.settling);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
+  el.className = v.ok && !restoring ? 'ok' : 'off'; el.title = how + ' · the orb\'s clock is its engine\'s simulated time, compensated for the age of the reading';
+  el.innerHTML = `<i></i>${msg} · Δ ${v.d == null ? '?' : (v.d >= 0 ? '+' : '') + v.d.toFixed(1)} s · ${play.on ? play.speed + '× playing' : 'paused (orb frozen at its exact state)'}${slow ? '<br><span class="note" style="color:#ffd27a">' + slow + '</span>' : ''}${how && !c.settling ? '<br><span class="note">' + how + '</span>' : ''}`;
+}
+let seekTimer = 0, seekPend = false;   // seekPend: a debounced seek is about to be sent, so the orb's (old) reading is not a reason for an automatic re-seek
+function seek(t, recentre = true) {
+  play.t = Math.max(S.lo, Math.min(S.hi, t));
+  if (recentre && (play.t < view.a || play.t > view.b)) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp / 2, b: play.t + sp / 2 }, S.lo, S.hi); }
+  clearTimeout(seekTimer); seekPend = true; seekTimer = setTimeout(() => { seekPend = false; orbSend(true); }, 150); draw(); hashSoon();   // debounced: a scrub drag rebuilds the orb once it stops
+}
+// resolves true when the orb reports it is AT time t and settled (paused there, or playing in step); false after the timeout
+function waitOrb(t, ms = 30000) {   // a seek is a fetch + restore + a few seconds of steps now; 30 s is only a cap against a stuck orb
+  return new Promise((res) => { const t0 = performance.now(), chk = () => { const c = orbClk, now = nowAbs();
+    if (c && !c.settling && now - c.wall < 1500 && (play.on ? verdict().ok && Math.abs(F.orbNowOf(c, now) - t) <= F.syncTol(play.speed) : !c.playing && Math.abs(c.t - t) <= 0.1)) return res(true);
+    if (performance.now() - t0 > ms) return res(false); setTimeout(chk, 80); }; chk(); });
+}
+
+// ---------- layout ----------
+function layout() {
+  dpr = window.devicePixelRatio || 1; const wrap = $('cvwrap'); W = Math.max(500, wrap.clientWidth); ROWS = rowsFor(wrap.clientHeight);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  mini.width = Math.round(W * dpr); mini.height = Math.round(MINIH * dpr); mini.style.width = W + 'px'; mini.style.height = MINIH + 'px';
+}
+function orbSize() { const mh = document.querySelector('main').clientHeight, w = window.innerWidth, s = Math.round(Math.max(240, Math.min(w < 1300 ? 260 : 320, mh * 0.38))); document.documentElement.style.setProperty('--orb', s + 'px'); }
+
+// ---------- drawing ----------
+function fitText(ctx, txt, maxW, size, weight = '') { let s = size; ctx.font = `${weight} ${s}px system-ui`; while (s > 8 && ctx.measureText(txt).width > maxW) { s -= 0.5; ctx.font = `${weight} ${s}px system-ui`; } return ctx.measureText(txt).width <= maxW; }   // shrinks, never truncates
+function rowLabel(r) {
+  if (r.k === 'axis') return;
+  const two = r.h >= 28;
+  // orb rows: the scale text (max + unit) is the right-hand half of the name line on a short row, the third line on a tall one; the name shrinks to the room that is left (no overprint)
+  let rt = null; if (r.k === 'orb') { const m = S.chMax[r.ch], zw = C.zeroWhy(S, r.ch); rt = r.ch === 'ctx' && S.size_unit !== 'tokens' ? 'n/a (play)' : m.zero ? (zw ? (r.h >= 36 ? 'always 0: ' + zw : 'no ' + (r.ch === 'dyeR' ? 'reads' : 'writes')) : 'always 0') : r.ch === 'aspect' ? `${(+m.lo).toFixed(2)}–${(+m.hi).toFixed(2)}` : 'max ' + (r.ch === 'ctx' ? kfmt(m.hi) : (+m.hi).toPrecision(2)) + (C.ORB_UNIT[r.ch] ? ' ' + C.ORB_UNIT[r.ch] : ''); }
+  const tall = r.k === 'orb' && r.h >= 36; let nameW = LABW - 26; if (rt && !tall) { cx.font = '10px system-ui'; nameW = LABW - 26 - cx.measureText(rt).width - 6; }
+  cx.fillStyle = COL.text; fitText(cx, r.name, nameW, 12, '600'); cx.fillText(r.name, 8, r.y + (two || (rt && !tall) ? 12 : r.h / 2 + 4));
+  if (two && r.sub) { cx.fillStyle = COL.dim; fitText(cx, r.sub, LABW - 26, 10.5); cx.fillText(r.sub, 8, r.y + 24); }
+  if (rt) { cx.fillStyle = COL.dim; cx.font = '10px system-ui'; if (tall) cx.fillText(rt, 8, Math.min(r.y + 35, r.y + r.h - 2)); else { cx.textAlign = 'right'; cx.fillText(rt, LABW - 22, r.y + 12); cx.textAlign = 'left'; } }
+  if (r.k === 'perceived' && r.Y && S.ratings) { cx.fillStyle = COL.dim; cx.font = '9.5px system-ui'; cx.textAlign = 'right'; const roomy = r.h >= 52; cx.fillText(roomy ? '7 chill' : '7', LABW - 20, r.Y(7) + 3); if (roomy) cx.fillText('4', LABW - 20, r.Y(4) + 3); cx.fillText(roomy ? '1 thrash' : '1', LABW - 20, r.Y(1) + 3); cx.textAlign = 'left'; }
+  if (r.k !== 'axis') { cx.strokeStyle = '#3a4560'; cx.fillStyle = '#9fb0cc'; cx.lineWidth = 1; cx.beginPath(); cx.arc(LABW - 11, r.y + 10, 6, 0, 7); cx.stroke(); cx.font = 'italic 600 9px Georgia,serif'; cx.textAlign = 'center'; cx.fillText('i', LABW - 11, r.y + 13); cx.textAlign = 'left'; }
+}
+function draw() {
+  if (!S) return; tags = []; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, H);
+  for (const r of ROWS) if (r.k !== 'axis') { cx.fillStyle = COL.row; cx.fillRect(LABW, r.y, PW(), r.h); }
+  cx.save(); cx.beginPath(); cx.rect(LABW, 0, PW(), H); cx.clip();
+  if (sel) { cx.fillStyle = 'rgba(255,196,70,.10)'; cx.fillRect(X(sel[0]), 0, X(sel[1]) - X(sel[0]), H); cx.strokeStyle = 'rgba(255,196,70,.5)'; cx.strokeRect(X(sel[0]) + 0.5, 0.5, X(sel[1]) - X(sel[0]) - 1, H - 1); }
+  for (const r of ROWS) { if (r.k === 'axis') axis(r); else if (r.k === 'calls') calls(r); else if (r.k === 'tools') (S.actions ? actions(r) : tools(r)); else if (r.k === 'intent') intent(r); else if (r.k === 'perceived') perceived(r); else orbRow(r); }
+  transitions(); cutsAndNames();
+  for (const [k, c] of [['A', '#7dd3fc'], ['B', '#f0abfc']]) if (pins[k] != null && pins[k] >= view.a && pins[k] <= view.b) { const x = X(pins[k]); cx.strokeStyle = c; cx.setLineDash([3, 3]); cx.beginPath(); cx.moveTo(x, 12); cx.lineTo(x, H); cx.stroke(); cx.setLineDash([]); cx.fillStyle = c; cx.font = '700 11px system-ui'; cx.fillText(k, x + 3, ROWS[0].h + 11); }
+  if (hover != null) { const hx = X(hover); cx.strokeStyle = 'rgba(255,255,255,.35)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(hx, ROWS[0].h); cx.lineTo(hx, H); cx.stroke(); }
+  cx.restore();
+  cx.fillStyle = COL.bg; cx.fillRect(0, 0, LABW, H); for (const r of ROWS) rowLabel(r);
+  cx.fillStyle = COL.dim; cx.font = '10px system-ui'; fitText(cx, S.lo > 1 ? 'trace time' : 'time since first call', LABW - 14, 10); cx.fillText(S.lo > 1 ? 'trace time' : 'time since first call', 8, 14);
+  { const px = X(play.t); cx.save(); cx.beginPath(); cx.rect(LABW - 2, 0, PW() + 2 + PADR, H); cx.clip();   // the playhead is drawn AFTER the gutter; its clip starts just right of the (i) icons, so it never strikes through one
+    cx.strokeStyle = COL.acc; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(px, 4); cx.lineTo(px, H); cx.stroke(); cx.fillStyle = COL.acc; cx.beginPath(); cx.moveTo(px - 5, 0); cx.lineTo(px + 5, 0); cx.lineTo(px, 7); cx.fill(); cx.restore(); }
+  cx.save(); cx.beginPath(); cx.rect(LABW, 0, PW(), H); cx.clip(); drawTags(); cx.restore();   // the lane tags sit on top of the playhead (collision tl3 #2)
+  drawMini(); clock();
+  $('scrub').value = F.tToScrub(play.t, S.lo, S.hi);
+  if (tab === 'now') renderNow();
+}
+function clock() { $('clock').textContent = `▶ ${fmt(play.t)} · viewing ${fmt(view.a)}–${fmt(view.b)} (${fmtDur(view.b - view.a)} of ${fmt(S.hi - S.lo)})`; }
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 57600];
+function axis(r) {
+  const span = view.b - view.a, phx = X(play.t); cx.font = '10px ui-monospace,Menlo,monospace'; const lw = cx.measureText('00:00:00').width + 14, st = STEPS.find((s) => PW() / (span / s) >= lw) || 57600;
+  cx.textAlign = 'center';
+  for (let t = Math.ceil(view.a / st) * st; t <= view.b + 1e-6; t += st) { const x = X(t); cx.strokeStyle = COL.grid; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x, r.h - 4); cx.lineTo(x, H); cx.stroke(); if (x > LABW + lw / 2 - 4 && x < W - PADR - lw / 2 + 4 && Math.abs(x - phx) > lw / 2 + 4) { cx.fillStyle = COL.dim; cx.fillText(fmt(t), x, 14); } }   // a tick label the playhead would strike through is left out (its time is in the clock)
+  cx.textAlign = 'left';
+  for (const m of MS.slice(0, 6)) { if (m.t1 < view.a || m.t0 > view.b) continue; const x0 = Math.max(LABW, X(m.t0)), x1 = Math.min(W - PADR, Math.max(X(m.t1), X(m.t0) + 4)); cx.fillStyle = MOMC[m.kind]; cx.globalAlpha = 0.9; cx.fillRect(x0, r.h - 3, Math.max(3, x1 - x0), 3); cx.globalAlpha = 1; }   // forensic tl3 #4: the top candidate moments are marked on the default view (coloured bars on the axis; the Moments tab lists them)
+  const sp = S.orb.spans; cx.fillStyle = 'rgba(255,255,255,.035)'; let prev = S.lo; for (const s of sp) { if (s.t0 > prev + 1) cx.fillRect(X(prev), r.h, X(s.t0) - X(prev), H); prev = s.t0 + s.n / S.orb.hz; } if (S.hi > prev + 1) cx.fillRect(X(prev), r.h, X(S.hi) - X(prev), H);
+}
+function transitions() {   // ▼ on the axis + a faint line through intentions / perceived at each activity or state change
+  const r0 = ROWS[0], ri = ROWS.find((r) => r.k === 'intent'), rp = ROWS.find((r) => r.k === 'perceived'); let lastX = -1e9;
+  for (const tr of S.transitions) { if (tr.t < view.a || tr.t > view.b) continue; const x = X(tr.t); if (x - lastX < 4) continue; lastX = x;
+    cx.fillStyle = tr.lane === 'perceived' ? '#ffd27a' : COL.trans; cx.beginPath(); cx.moveTo(x - 4, r0.h - 7); cx.lineTo(x + 4, r0.h - 7); cx.lineTo(x, r0.h - 1); cx.fill();
+    if (tr.lane !== 'brain') { cx.strokeStyle = 'rgba(232,237,247,.45)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + 0.5, ri.y); cx.lineTo(x + 0.5, rp.y + rp.h); cx.stroke(); } }
+}
+function cutsAndNames() {   // compressed pauses (a break mark on the axis) and the named ranges
+  const r0 = ROWS[0]; cx.font = '10px system-ui';
+  for (const c of S.cuts) { if (c.t1 < view.a || c.t0 > view.b) continue; const x0 = Math.max(LABW, X(c.t0)), x1 = Math.min(W - PADR, X(c.t1)); cx.fillStyle = 'rgba(255,255,255,.05)'; cx.fillRect(x0, r0.h, Math.max(1, x1 - x0), H);
+    const xm = (x0 + x1) / 2; cx.strokeStyle = '#ffb46b'; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(xm - 3, r0.h - 10); cx.lineTo(xm + 1, r0.h - 6); cx.lineTo(xm - 1, r0.h - 6); cx.lineTo(xm + 3, r0.h - 2); cx.stroke(); }
+  for (const nm of names) { if (nm.t1 < view.a || nm.t0 > view.b) continue; const x0 = X(nm.t0), x1 = X(nm.t1), w = Math.max(2, x1 - x0); cx.fillStyle = 'rgba(125,211,252,.10)'; cx.fillRect(x0, r0.h, w, H); cx.strokeStyle = '#7dd3fc'; cx.lineWidth = 1; cx.strokeRect(x0 + 0.5, r0.h + 0.5, w - 1, 12);
+    const t = C.human(nm.n), vx = Math.max(x0, LABW) + 3; if (w > 20) { cx.fillStyle = '#bfe7fb'; cx.save(); cx.beginPath(); cx.rect(Math.max(x0, LABW), r0.h, w, 13); cx.clip(); cx.fillText(t, vx, r0.h + 10); cx.restore(); } }
+}
+function calls(r) {
+  const mid = r.y + Math.round(r.h * 0.55), up = r.h * 0.55 - 4, dn = r.h * 0.45 - 4, pw = PW();
+  cx.strokeStyle = COL.grid; cx.beginPath(); cx.moveTo(LABW, mid + 0.5); cx.lineTo(W, mid + 0.5); cx.stroke();
+  const vis = S.calls.filter((c) => C.stim(c).w1 >= view.a && c.t <= view.b), BIN = 3, nb = Math.max(1, Math.floor(pw / BIN)), bx = (i, w) => { const a = Math.floor(X(view.a + i * w) * 2) / 2, c = X(view.a + (i + 1) * w); return [a, Math.max(1, c - a - 0.5)]; };   // bin i is drawn on the SAME X() as every other lane: [view.a + i w, view.a + (i + 1) w)
+  if (vis.length > nb / 4) {   // LOD: summed per 3 px bin, drawn as areas (log of the bin sum, scaled to the largest visible bin)
+    const b = C.binCalls(S, view.a, view.b, nb); let mi = 1, mo = 1; for (let i = 0; i < nb; i++) { if (b.fresh[i] > mi) mi = b.fresh[i]; if (b.out[i] > mo) mo = b.out[i]; }
+    const li = Math.sqrt(mi), lo = Math.sqrt(mo);   // glance tl3 #3: log of a sum saturated into a solid wall; the square root keeps the pauses and bursts
+    cx.fillStyle = COL.read; cx.globalAlpha = 0.8; for (let i = 0; i < nb; i++) if (b.fresh[i] > 0) { const h = Math.max(1, Math.sqrt(b.fresh[i]) / li * up), [x, w] = bx(i, b.w); cx.fillRect(x, mid - h, w, h); }
+    cx.fillStyle = COL.write; for (let i = 0; i < nb; i++) if (b.out[i] > 0) { const h = Math.max(1, Math.sqrt(b.out[i]) / lo * dn), [x, w] = bx(i, b.w); cx.fillRect(x, mid + 1, w, h); }
+    cx.globalAlpha = 1; label(r, `summed per ${BIN} px (≈ ${fmtDur(b.w)} each), square-root height · max ${kfmt(mi)} in / ${kfmt(mo)} out`);
+  } else {
+    const li = Math.log1p(S.maxIn), lo = Math.log1p(S.maxOut);
+    for (const c of vis) { const st = C.stim(c), x0 = X(st.r0), xw = X(st.w0), w = Math.max(2, X(st.w1) - xw);   // the bars are drawn over the intervals the orb is given: the read at the call start, the write from +0.3 s for its duration (a 0-length call still lasts 0.3 s)
+      if (c.fresh > 0) { const h = Math.log1p(c.fresh) / li * up; cx.fillStyle = COL.read; cx.globalAlpha = 0.9; cx.fillRect(x0, mid - h, Math.max(2, Math.min(X(st.r1) - x0, 4)), h); }
+      if (c.out > 0) { const h = Math.log1p(c.out) / lo * dn; cx.fillStyle = COL.write; cx.globalAlpha = 0.45; cx.fillRect(xw, mid + 1, w, h); cx.globalAlpha = 0.95; cx.fillRect(xw, mid + 1, 2, h); } cx.globalAlpha = 1; }
+    label(r, `one bar per call · max ${kfmt(S.maxIn)} in / ${kfmt(S.maxOut)} out`);
+  }
+}
+let tags = [];   // lane tags are drawn AFTER the playhead (draw()), so the playhead never strikes through them
+function label(r, txt) { tags.push([r, txt]); }
+function drawTags() { cx.font = '10px system-ui'; for (const [r, txt] of tags) { const w = cx.measureText(txt).width; cx.fillStyle = 'rgba(10,12,18,.85)'; cx.fillRect(W - PADR - w - 8, r.y + 1, w + 6, 13); cx.fillStyle = COL.dim; cx.fillText(txt, W - PADR - w - 5, r.y + 11); } tags = []; }
+function tools(r) {
+  const y0 = r.y + 3, h = r.h - 6, pw = PW(), vis = S.tools.filter((e) => e.t >= view.a - 1 && e.t <= view.b), BIN = 3, nb = Math.max(1, Math.floor(pw / BIN));
+  if (vis.length > nb / 5) {   // LOD: density band
+    const b = C.binTools(S, view.a, view.b, nb); let m = 1; for (let i = 0; i < nb; i++) if (b.cnt[i] > m) m = b.cnt[i];
+    for (let i = 0; i < nb; i++) { if (!b.cnt[i]) continue; const hh = Math.max(2, Math.sqrt(b.cnt[i] / m) * (h - 6)), xa = Math.floor(X(view.a + i * b.w) * 2) / 2, ww = Math.max(1, X(view.a + (i + 1) * b.w) - xa - 0.5); cx.fillStyle = (S.actions ? KIND : TOOL)[b.top[i]] || COL.dim; cx.globalAlpha = 0.85; cx.fillRect(xa, y0 + h - hh, ww, hh); cx.globalAlpha = 1;
+      if (b.err[i]) { cx.fillStyle = COL.err; cx.fillRect(xa, y0, ww, 5); } }
+    label(r, `density per ${BIN} px · colour = commonest tool · max ${m}`); return;
+  }
+  cx.font = '10px ui-monospace,Menlo,monospace'; let labEnd = -1e9;
+  // meridian tl3 #2: ticks at the same instant (a parallel batch, or one call's tools: 44 % of all ticks share a timestamp) are no longer drawn on top of each other: they are STACKED as equal segments of one tick, the label counts them (x3), and an error in the group makes it the red full-height tick
+  for (let i = 0; i < vis.length;) { let j = i + 1; const x = X(vis[i].t); while (j < vis.length && X(vis[j].t) - x < 1.5) j++; const g = vis.slice(i, j), n = g.length; i = j; const e = g[0];
+    for (const q of g) if (q.t_end && X(q.t_end) - x > 2) { cx.fillStyle = (TOOL[q.name] || COL.dim) + '40'; cx.fillRect(x, y0 + h * 0.3, X(q.t_end) - x, h * 0.25); }
+    const bad = g.some((q) => q.ok === false), body = h * 0.55, top = y0 + h * 0.15;
+    if (bad) { cx.fillStyle = COL.err; cx.fillRect(x - 1, y0, 3, h); }
+    else { const m = Math.max(1, Math.min(n, Math.floor(body / 3))), sh = body / m; for (let k = 0; k < m; k++) { cx.fillStyle = TOOL[g[Math.min(n - 1, Math.floor(k * n / m))].name] || COL.dim; cx.fillRect(x - 1, top + body - (k + 1) * sh + (m > 1 ? 0.5 : 0), 2, Math.max(1, sh - (m > 1 ? 1 : 0))); } }
+    const nm = n > 1 ? `${e.name} ×${n}` : e.name, tw = cx.measureText(nm).width; if (x + 3 > labEnd + 4 && x + 3 + tw < W - PADR) { cx.lineWidth = 3; cx.lineJoin = 'round'; cx.strokeStyle = COL.row; cx.strokeText(nm, x + 3, y0 + h - 1); cx.fillStyle = bad ? '#ffb3b3' : '#b7c2d6'; cx.fillText(nm, x + 3, y0 + h - 1); labEnd = x + 3 + tw; } }   // halo: the label stays legible over the tick, the playhead and the grid
+}
+function actions(r) {
+  const y0 = r.y + 3, h = r.h - 6;
+  for (const e of S.actions) { if (e.t + e.dur < view.a || e.t > view.b) continue; const x = X(e.t), w = Math.max(1.5, X(e.t + e.dur) - x), bad = e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout';
+    const hh = e.kind === 'think' ? h : h * (0.25 + 0.75 * Math.min(1, e.ae / 12)); cx.fillStyle = bad ? COL.err : KIND[e.kind]; cx.globalAlpha = e.tier === 'controller' ? 0.45 : 0.95; cx.fillRect(x, y0 + h - hh, e.kind === 'think' ? 2 : w, hh); cx.globalAlpha = 1;
+    if (e.evidence === 'task_ok' || e.evidence === 'task_fail') { cx.fillStyle = e.evidence === 'task_ok' ? '#4ade80' : COL.err; cx.beginPath(); cx.arc(x, y0 + 3, 3, 0, 7); cx.fill(); } }
+}
+function intent(r) {
+  if (!S.activity) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.fillText(S.actions ? 'no activity labels for live play: the game-actions lane above is the action record' : 'no activity labels for this session', LABW + 8, r.y + r.h / 2 + 4); return; }
+  const bh = r.h - 12;
+  for (const s of S.activity) { if (s.t1 < view.a || s.t0 > view.b) continue; const x0 = X(s.t0), w = Math.max(1, X(s.t1) - x0); cx.fillStyle = ACT[s.activity] || COL.dim; cx.globalAlpha = 0.35 + 0.55 * s.confidence; cx.fillRect(x0, r.y + 2, w, bh); cx.globalAlpha = 1;
+    cx.fillStyle = PROG[s.progress]; cx.fillRect(x0, r.y + r.h - 8, w, 6);
+    const vx0 = Math.max(x0, LABW), vw = Math.min(x0 + w, W - PADR) - vx0, nm = human(s.activity); cx.font = '600 11px system-ui'; const tw = cx.measureText(nm).width;
+    if (vw >= 40 && tw + 8 <= vw) { cx.fillStyle = 'rgba(8,10,16,.55)'; cx.fillRect(vx0 + 2, r.y + 4, tw + 6, 15); cx.fillStyle = '#fff'; cx.fillText(nm, vx0 + 5, r.y + 15); } }
+}
+let hatch = null;
+function perceived(r) {
+  if (!S.ratings) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.fillText('no outside ratings for this session', LABW + 8, r.y + r.h / 2 + 4); return; }
+  const bandH = 11, y0 = r.y + 18, ph = r.h - bandH - 26, Y = (v) => y0 + ph - (v - 1) / 6 * ph;
+  cx.strokeStyle = COL.grid; cx.lineWidth = 1; for (const v of [1, 4, 7]) { cx.beginPath(); cx.moveTo(LABW, Y(v) + 0.5); cx.lineTo(W, Y(v) + 0.5); cx.stroke(); }
+  if (!hatch) { const p = document.createElement('canvas'); p.width = p.height = 6; const g = p.getContext('2d'); g.fillStyle = STATE.split; g.fillRect(0, 0, 6, 6); g.strokeStyle = '#e8d38a'; g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke(); hatch = cx.createPattern(p, 'repeat'); }
+  const by = r.y + r.h - bandH - 2;
+  for (const w of S.ratings) { if (!w.log || w.t1 < view.a || w.t0 > view.b) continue; const x0 = X(w.t0), ww = Math.max(2, X(w.t1) - x0); cx.fillStyle = w.log.state === 'split' ? hatch : STATE[w.log.state]; cx.fillRect(x0, by, ww, bandH);
+    const nm = human(w.log.state === 'idle_waiting' ? 'idle' : w.log.state); cx.font = '9.5px system-ui'; const tw = cx.measureText(nm).width; if (tw + 6 < ww) { if (w.log.state === 'split') { cx.fillStyle = 'rgba(8,10,16,.82)'; cx.fillRect(x0 + 1, by + 1, tw + 5, bandH - 2); cx.fillStyle = '#fff'; } else cx.fillStyle = C.inkFor(STATE[w.log.state]); cx.fillText(nm, x0 + 3, by + 9); } }   // ink chosen per band colour: every name is >= 4.5:1
+  const trace = (g, col, shape) => { const ws = S.ratings.filter((w) => w[g] && w[g].thrash_chill != null); cx.strokeStyle = col; cx.fillStyle = col;
+    for (let i = 0; i < ws.length; i++) { const w = ws[i], y = Y(w[g].thrash_chill), x0 = X(w.t0), x1 = X(w.t1); cx.lineWidth = 2.5; cx.setLineDash([]); cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke();
+      const nx = ws[i + 1]; if (nx) { const y2 = Y(nx[g].thrash_chill); cx.lineWidth = 1; if (Math.abs(nx.t0 - w.t1) < 1) { cx.beginPath(); cx.moveTo(x1, y); cx.lineTo(x1, y2); cx.stroke(); } else { cx.setLineDash([2, 4]); cx.globalAlpha = 0.5; cx.beginPath(); cx.moveTo(x1, y); cx.lineTo(X(nx.t0), y2); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1; } }
+      const xm = (x0 + x1) / 2; cx.beginPath(); if (shape === 'dot') cx.arc(xm, y, 3.5, 0, 7); else { cx.moveTo(xm, y - 5); cx.lineTo(xm + 5, y); cx.lineTo(xm, y + 5); cx.lineTo(xm - 5, y); cx.closePath(); } cx.fill(); } };
+  trace('log', '#e8edf7', 'dot'); trace('vision', COL.acc, 'diamond');
+  r.Y = Y;   // the gutter tick labels (rowLabel) use the same scale
+}
+function orbRow(r) {
+  const m = S.chMax[r.ch], y0 = r.y + 2, h = r.h - 4, Y = (v) => y0 + h - Math.max(0, Math.min(1, (v - m.lo) / ((m.hi - m.lo) || 1))) * h, col = ORB.find((o) => o[0] === r.ch)[3], hz = S.orb.hz;
+  const pxPer = PW() / ((view.b - view.a) * hz);
+  for (const sp of S.orb.spans) { const e = sp.t0 + sp.n / hz; if (e < view.a || sp.t0 > view.b) continue; const i0 = Math.max(0, Math.floor((view.a - sp.t0) * hz)), i1 = Math.min(sp.n, Math.ceil((view.b - sp.t0) * hz) + 1), arr = sp.ch[r.ch];
+    if (pxPer >= 1) { cx.strokeStyle = col; cx.lineWidth = 1.3; cx.beginPath(); for (let i = i0; i < i1; i++) { const x = X(sp.t0 + i / hz), y = Y(arr[i]); i === i0 ? cx.moveTo(x, y) : cx.lineTo(x, y); } cx.stroke(); continue; }
+    // min / max envelope per 1 px bin, binned on the same X() (bin k covers [LABW + k, LABW + k + 1)), drawn at the bin's own x: no rounding drift
+    let k0 = null, lo = 0, hi = 0; cx.fillStyle = col; cx.globalAlpha = 0.85;
+    const flush = () => { if (k0 != null) { const ya = Y(lo), yb = Y(hi); cx.fillRect(LABW + k0, yb, 1, Math.max(1, ya - yb)); } };
+    for (let i = i0; i < i1; i++) { const k = Math.floor(X(sp.t0 + i / hz) - LABW), v = arr[i]; if (k !== k0) { flush(); k0 = k; lo = hi = v; } else { if (v < lo) lo = v; if (v > hi) hi = v; } }
+    flush(); cx.globalAlpha = 1; }
+  cx.strokeStyle = col; cx.lineWidth = 1.3; cx.setLineDash([4, 3]);   // coasted idle stretches (orb at rest): settled values; swirl from its 0.1 Hz samples
+  for (const q of (S.orb.ff && S.orb.ff.rest) || []) { if (q.t1 < view.a || q.t0 > view.b) continue; cx.beginPath();
+    if (r.ch === 'swirl') q.sw.forEach((v, i) => { const x = X(q.t0 + i / q.hz), y = Y(v); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); else { const v = C.restVal(q, r.ch, q.t0); cx.moveTo(X(q.t0), Y(v)); cx.lineTo(X(q.t1), Y(v)); } cx.stroke(); }
+  cx.setLineDash([]);
+}
+function drawMini() {
+  mx.setTransform(dpr, 0, 0, dpr, 0, 0); mx.fillStyle = '#080a10'; mx.fillRect(0, 0, W, MINIH); const pw = PW(), XM = (t) => LABW + (t - S.lo) / (S.hi - S.lo) * pw;
+  mx.fillStyle = COL.text; mx.font = '600 11.5px system-ui'; mx.fillText('overview', 8, 16); mx.fillStyle = COL.dim; mx.font = '10px system-ui'; mx.fillText('whole session · drag box', 8, 30);
+  mx.fillStyle = '#0e1219'; mx.fillRect(LABW, 2, pw, MINIH - 4);
+  const nb = Math.max(1, Math.floor(pw / 2)), b = C.binCalls(S, S.lo, S.hi, nb); let m = 1; for (let i = 0; i < nb; i++) if (b.cnt[i] > m) m = b.cnt[i];
+  mx.fillStyle = '#5f86b8'; for (let i = 0; i < nb; i++) if (b.cnt[i]) { const h = Math.max(1, Math.sqrt(b.cnt[i] / m) * 24); mx.fillRect(LABW + i * 2, 30 - h, 1.6, h); }
+  if (S.activity) for (const s of S.activity) { mx.fillStyle = ACT[s.activity] || COL.dim; mx.fillRect(XM(s.t0), 33, Math.max(1, XM(s.t1) - XM(s.t0)), 6); }
+  else if (S.actions) { mx.fillStyle = '#64748b'; for (const a of S.actions) mx.fillRect(XM(a.t), 33, 1, 6); }
+  for (const mo of MS) { mx.fillStyle = MOMC[mo.kind]; mx.fillRect(XM(mo.t0) - 1, 2, 2, 5); }
+  if (sel) { mx.fillStyle = 'rgba(255,196,70,.25)'; mx.fillRect(XM(sel[0]), 2, Math.max(1, XM(sel[1]) - XM(sel[0])), MINIH - 4); }
+  const w = Math.max(10, XM(view.b) - XM(view.a)), a = Math.min(LABW + pw - w, Math.max(LABW, XM(view.a) - (w - (XM(view.b) - XM(view.a))) / 2));   // never thinner than 10 px so a 3-minute window in a 40-hour session can still be grabbed
+  mx.fillStyle = 'rgba(255,196,70,.14)'; mx.fillRect(a, 1, w, MINIH - 2); mx.strokeStyle = COL.acc; mx.lineWidth = 1.5; mx.strokeRect(a + 0.75, 1.75, w - 1.5, MINIH - 3.5);
+  for (const [k, c] of [['A', '#7dd3fc'], ['B', '#f0abfc']]) if (pins[k] != null) { mx.fillStyle = c; mx.fillRect(XM(pins[k]) - 1, 2, 2, MINIH - 4); }
+  mx.fillStyle = '#fff'; mx.fillRect(XM(play.t) - 1, 0, 2, MINIH);
+}
+
+// ---------- panel ----------
+const chip = (c) => `<i style="background:${c};display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px"></i>`;
+const coverage = (ag) => `from ${ag.rated_windows} rated window${ag.rated_windows === 1 ? '' : 's'} covering ${Math.round(ag.rated_covered * 100)} % of this range · activity labelled for ${Math.round(ag.intent_covered * 100)} %`;   // a mean over a sliver is not shown as if it were the whole range
+let visOpen = null;   // the user's own open / closed choice for the visible-window section survives redraws
+function renderNow() {
+  { const dd = $('visdet'); if (dd && $('readout').contains(dd)) visOpen = dd.open; }
+  const t = hover != null ? hover : play.t, m = C.readoutModel(S, t), L = [];
+  const callTxt = m.calls.live ? (S.size_unit === 'tokens' ? `in progress (${m.calls.live}): new input ${kfmt(m.calls.call.fresh)} tokens (+${kfmt(m.calls.call.cached)} reused from cache), output ${kfmt(m.calls.call.out)}, ${m.calls.call.dur.toFixed(1)} s${m.calls.call.dur < 0.3 ? ' (shown to the orb as 0.3 s)' : ''}${m.calls.call.est ? ' (est.)' : ''}` : `brain decision in progress, ${m.calls.call.out} action-eq.`)
+    : `no call in progress${m.calls.idle != null ? ` (idle ${fmtDur(m.calls.idle)})` : ''}${m.calls.next != null ? `, next in ${fmtDur(m.calls.next)}` : ''}`;
+  L.push(['calls', callTxt]);
+  if (S.actions) { const a = m.near.at(-1); L.push(['actions', a ? `${human(a.act)} (${a.kind}, ${a.tier}) ${a.result} @${fmt(a.t)}` : 'none in the last 30 s']); }
+  else L.push(['tools', m.near.length ? 'last 30 s: ' + m.near.map((e) => esc(e.name) + (e.ok === false ? ' <span style="color:#ff8a8a">✗</span>' : '')).join(' ') : 'none in the last 30 s']);
+  L.push(['intent', m.act === undefined ? 'no labels for this session' : m.act ? `${chip(ACT[m.act.activity])}${human(m.act.activity)} · goal: ${human(m.act.goal_kind)} · ${m.act.progress} (confidence ${m.act.confidence})` : 'no data (between labelled segments)']);
+  const g = (q) => (q ? `${q.thrash_chill} of 7 · ${human(q.state)}${q.state === 'split' ? ' (' + q.states.map(human).join(' / ') + ')' : ''}` : 'not rated');
+  L.push(['perceived', (m.rate === undefined ? 'no ratings for this session' : m.rate ? `log raters: ${g(m.rate.log)}<br>vision raters: ${g(m.rate.vision)}` : 'no data (window not rated)') + (S.ratings ? '<br><span class="note">⚠ AI raters under-report stuck; scatter and hedging are not legible from the orb; only thrash↔chill holds up.</span>' : '')]);
+  const orb = m.orbNone ? '<span class="note">no data at this time</span>' : (m.orbRest ? '<span class="note">orb at rest (agent idle over 60 s): surface settled, swirl coasting down</span>' : '') + `<div class="orbgrid">${ORB.map(([k, nm, u]) => `<span>${nm}</span><span>${m.orb[k] == null ? 'no data' : k === 'ctx' ? kfmt(m.orb[k]) : (+m.orb[k]).toFixed(3)}${C.ORB_UNIT[k] && k !== 'ctx' ? ' ' + C.ORB_UNIT[k] : ''}</span>`).join('')}</div>`;
+  const ag = C.aggregates(S, view.a, view.b), top = Object.entries(ag.intent).slice(0, 2).map(([k, v]) => `${Math.round(v * 100)} % ${human(k)}`).join(', ');
+  $('readout').innerHTML = `<div class="sec">${hover != null ? 'at the cursor' : 'at the playhead'} · ${fmt(t)} <span class="mono">(${t.toFixed(1)} s)</span></div><div class="kv">${L.map(([k, v]) => `<b>${k}</b><span>${v}</span>`).join('')}</div>`
+    + `<div class="sec">orb channels · model of the orb (see ⓘ)</div>${orb}`
+    + `<details${(visOpen == null ? innerHeight >= 820 : visOpen) ? ' open' : ''} id="visdet"><summary class="sec" style="cursor:pointer">visible window · ${fmtDur(ag.dur)}</summary><div class="kv"><b>calls</b><span>${ag.calls} (${ag.calls_per_min}/min)${S.size_unit === 'tokens' ? ` · in ${kfmt(ag.tokens_in)} · out ${kfmt(ag.tokens_out)} tokens` : ''}</span><b>${S.actions ? 'actions' : 'tools'}</b><span>${ag.tool_calls} · errors ${ag.errors} (${Math.round(ag.error_rate * 100)} %)</span>`
+    + `<b>intent</b><span>${top || 'no labels'}</span><b>perceived</b><span>${ag.perceived_log_mean != null ? 'log ' + ag.perceived_log_mean : 'not rated'}${ag.perceived_vision_mean != null ? ' · vision ' + ag.perceived_vision_mean : ''}${S.ratings ? '<br><span class="note">' + coverage(ag) + '</span>' : ''}</span></div></details>`;
+}
+function renderMoments() {
+  $('readout').innerHTML = `<div class="sec">candidate moments · ranked</div><p class="note" style="margin:0 0 6px">Computed from the lanes: bursts of calls, windows rated thrashy, stuck / backtracking stretches, error clusters, long idle. Click to zoom in.</p>`
+    + (MS.length ? MS.map((m, i) => `<button class="mom" data-i="${i}">${chip(MOMC[m.kind]).replace('display:inline-block;', 'display:inline-block;flex:none;margin-top:3px;')}<span><span class="t">${fmt(m.t0)}</span> <b>${C.MOMENT_KINDS[m.kind]}</b><br><span class="note">${esc(m.label)}</span></span></button>`).join('') : '<p class="note">none found in this session</p>');
+  for (const b of $('readout').querySelectorAll('.mom')) b.onclick = () => { const m = MS[+b.dataset.i], pad = Math.max(20, (m.t1 - m.t0) * 0.3); view = C.clampView({ a: m.t0 - pad, b: m.t1 + pad }, S.lo, S.hi); seek(m.t0, false); };
+}
+async function snapOrb() {   // one orb frame: every canvas of the embedded page composited in DOM order, grabbed inside the page's own frame (same origin)
+  try { const w = $('orb').contentWindow, d = $('orb').contentDocument, cs = [...d.querySelectorAll('canvas')]; if (!cs.length) return null;
+    const grab = () => { const o = document.createElement('canvas'); o.width = o.height = 240; const g = o.getContext('2d'), vw = w.innerWidth, vh = w.innerHeight, sq = Math.min(vw, vh), ox = (vw - sq) / 2, oy = (vh - sq) / 2, k = 240 / sq; g.fillStyle = '#000'; g.fillRect(0, 0, 240, 240);
+      let n = 0; for (const c of cs) { const r = c.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || getComputedStyle(c).display === 'none') continue; try { g.drawImage(c, (r.left - ox) * k, (r.top - oy) * k, r.width * k, r.height * k); n++; } catch (e) { /* tainted */ } }
+      const px = g.getImageData(0, 0, 240, 240).data; let lit = 0; for (let i = 0; i < px.length; i += 400) if (px[i] + px[i + 1] + px[i + 2] > 30) lit++; return n && lit > 3 ? o.toDataURL('image/png') : null; };
+    for (let tries = 0; tries < 4; tries++) { const u = await new Promise((res) => w.requestAnimationFrame(() => w.requestAnimationFrame(() => res(grab())))); if (u) return u; }
+    return null;
+  } catch (e) { return null; }
+}
+async function pin(k) {   // the frame is grabbed only once the orb REPORTS it is at the pinned time and settled (never the previous moment, never a half-built one)
+  const t = play.t; pins[k] = t; pins['snap' + k] = null; pins['wait' + k] = true; hashSoon(); draw(); if (tab !== 'compare') setTab('compare'); else renderCompare();
+  if (!verdict().ok) orbSend(true); const ok = await waitOrb(t); pins['snap' + k] = ok && pins[k] === t ? await snapOrb() : null; pins['wait' + k] = false; if (tab === 'compare') renderCompare(); }
+async function restorePins() {   // pins that came from a link have numbers but no frame: capture them (the orb is sent to each pin, then back to the playhead)
+  const ks = ['A', 'B'].filter((k) => pins[k] != null && !pins['snap' + k]); if (!ks.length || restoring) return; restoring = true; ks.forEach((k) => { pins['wait' + k] = true; }); setSync(); if (tab === 'compare') renderCompare();
+  const was = play.on; if (was) { play.on = false; $('play').textContent = '▶ play'; $('play').classList.remove('on'); }
+  for (const k of ks) { const t = pins[k]; orbSend(true, t); const ok = await waitOrb(t); pins['snap' + k] = ok ? await snapOrb() : null; pins['wait' + k] = false; if (tab === 'compare') renderCompare(); }
+  restoring = false; orbSend(true); setSync(); }
+function renderCompare() {
+  const col = (k) => { const t = pins[k]; if (t == null) return null; const m = C.readoutModel(S, t), ag = C.aggregates(S, Math.max(S.lo, t - 30), Math.min(S.hi, t + 30)); return { t, m, ag }; };
+  const A = col('A'), B = col('B'), cell = (x, f) => (x ? f(x) : '<span class="note">not pinned</span>');
+  const rows = [['time', (x) => fmt(x.t)], ['calls ±30 s', (x) => `${x.ag.calls}${S.size_unit === 'tokens' ? ` · in ${kfmt(x.ag.tokens_in)} / out ${kfmt(x.ag.tokens_out)}` : ''}`], [S.actions ? 'actions' : 'tools ±30 s', (x) => Object.entries(x.ag.tools).slice(0, 3).map(([n, c]) => `${esc(n)} ${c}`).join(', ') + (x.ag.errors ? ` · <span style="color:#ff8a8a">${x.ag.errors} err</span>` : '') || '-'],
+    ['intent', (x) => (x.m.act ? `${human(x.m.act.activity)} · ${x.m.act.progress}` : 'no data')], ['perceived', (x) => (x.m.rate ? `log ${x.m.rate.log ? x.m.rate.log.thrash_chill + ' ' + human(x.m.rate.log.state) : '-'}${x.m.rate.vision ? ' · vision ' + x.m.rate.vision.thrash_chill : ''}` : 'not rated')],
+    ...ORB.map(([k, nm]) => [nm, (x) => (x.m.orb[k] == null ? 'no data' : k === 'ctx' ? kfmt(x.m.orb[k]) : (+x.m.orb[k]).toFixed(3) + (x.m.orbRest ? ' (at rest)' : ''))])];
+  const img = (k) => (pins['snap' + k] ? `<img class="snap" alt="orb at ${k}" src="${pins['snap' + k]}">` : `<div class="snap note" style="display:flex;align-items:center;justify-content:center;text-align:center;padding:4px">${pins[k] == null ? 'press ' + k : pins['wait' + k] ? 'capturing: waiting until the orb is at ' + fmt(pins[k]) : 'no frame (the orb did not settle in time)'}</div>`);
+  $('readout').innerHTML = `<div class="row" style="margin:2px 0 6px"><button id="pinA">pin A at playhead</button><button id="pinB">pin B</button><button id="goA">go A</button><button id="goB">go B</button></div>`
+    + `<table class="cmp"><tr><th></th><th style="color:#7dd3fc">A</th><th style="color:#f0abfc">B</th></tr><tr><td>orb</td><td>${img('A')}</td><td>${img('B')}</td></tr>${rows.map(([n, f]) => `<tr><td>${n}</td><td>${cell(A, f)}</td><td>${cell(B, f)}</td></tr>`).join('')}</table>`;
+  $('pinA').onclick = () => pin('A'); $('pinB').onclick = () => pin('B'); $('goA').onclick = () => pins.A != null && seek(pins.A); $('goB').onclick = () => pins.B != null && seek(pins.B);
+}
+function renderSelect() {
+  const r = sel || [view.a, view.b], ag = C.aggregates(S, r[0], r[1]), bar = (o, colr) => Object.entries(o).slice(0, 6).map(([k, v]) => `<div style="display:flex;gap:6px;align-items:center"><span style="width:96px;overflow-wrap:anywhere">${esc(human(k))}</span><span style="flex:1;background:#1a2030;height:8px"><span style="display:block;height:8px;width:${Math.round((v <= 1 ? v : v / Math.max(...Object.values(o))) * 100)}%;background:${colr(k)}"></span></span><span class="mono">${v <= 1 && !Number.isInteger(v) ? Math.round(v * 100) + ' %' : v}</span></div>`).join('') || '<span class="note">none</span>';
+  $('readout').innerHTML = `<div class="sec">${sel ? 'selected range' : 'visible window (shift-drag on the lanes to select a range)'}</div><div class="kv"><b>range</b><span>${fmt(r[0])}–${fmt(r[1])} (${fmtDur(ag.dur)})</span><b>calls</b><span>${ag.calls} · ${ag.calls_per_min}/min</span>`
+    + (S.size_unit === 'tokens' ? `<b>tokens</b><span>in ${kfmt(ag.tokens_in)} (+${kfmt(ag.tokens_cached)} cached) · out ${kfmt(ag.tokens_out)}</span>` : '') + `<b>${S.actions ? 'actions' : 'tools'}</b><span>${ag.tool_calls} · errors ${ag.errors} (${Math.round(ag.error_rate * 100)} %)</span>`
+    + `<b>perceived</b><span>average on the 1 (thrash) to 7 (chill) scale: log ${ag.perceived_log_mean ?? 'not rated'} · vision ${ag.perceived_vision_mean ?? 'not rated'}${S.ratings ? '<br><span class="note">' + coverage(ag) + '</span>' : ''}</span></div>`
+    + `<div class="sec">${S.actions ? 'action' : 'tool'} mix</div>${bar(ag.tools, (k) => (S.actions ? KIND[k] : TOOL[k]) || COL.dim)}<div class="sec">intention mix (share of labelled time)</div>${bar(ag.intent, (k) => ACT[k] || COL.dim)}`
+    + `<div class="sec">name this range (${names.length} named)</div><div class="row"><select id="sname" class="small" aria-label="state name"><option value="">(choose a name)</option>${C.STATE_NAMES.map((n) => `<option value="${n}">${human(n)}</option>`).join('')}</select><button id="nameit" title="give the range above this name; each name belongs to its own range, so naming one never changes another">name it</button>`
+    + `<button id="exp" title="download this range as JSON: numbers, enums and generic tool names only. A range over 2 hours leaves the orb samples out (the file says so).">export JSON</button><button id="copy" title="copy a link to this exact view">copy link</button></div>`
+    + (names.length ? `<div>${names.map((x, i) => `<div style="display:flex;gap:6px;align-items:center"><button class="small go" data-i="${i}" style="flex:1;text-align:left" title="go to this range">${chip('#7dd3fc')}<b>${human(x.n)}</b> <span class="mono">${fmt(x.t0)}–${fmt(x.t1)}</span></button><button class="small del" data-i="${i}" aria-label="remove this name">✕</button></div>`).join('')}</div>` : '<p class="note">No range named yet. Shift-drag a range on the lanes, pick a name, press "name it". Names come from a fixed list (no free text) and go into the link and the export.</p>');
+  $('nameit').onclick = () => { const v = $('sname').value; if (!v) { $('sname').focus(); return; } names = names.filter((x) => !(Math.abs(x.t0 - r[0]) < 0.05 && Math.abs(x.t1 - r[1]) < 0.05)).concat([{ t0: r[0], t1: r[1], n: v }]).slice(-C.NAME_MAX); hashSoon(); draw(); renderSelect(); };
+  for (const b of $('readout').querySelectorAll('.del')) b.onclick = () => { names.splice(+b.dataset.i, 1); hashSoon(); draw(); renderSelect(); };
+  for (const b of $('readout').querySelectorAll('.go')) b.onclick = () => { const x = names[+b.dataset.i]; sel = [x.t0, x.t1]; const pad = Math.max(10, (x.t1 - x.t0) * 0.2); view = C.clampView({ a: x.t0 - pad, b: x.t1 + pad }, S.lo, S.hi); seek(x.t0, false); renderSelect(); };
+  $('exp').onclick = () => { const mid = (r[0] + r[1]) / 2, cur = names.find((x) => mid >= x.t0 && mid < x.t1), o = C.exportWindow(S, r[0], r[1], { state_name: cur ? cur.n : null, names, focus: E.focus, pins: [pins.A, pins.B] }), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o, null, 1)], { type: 'application/json' })); a.download = `orb-timeline-${S.id}-${Math.round(r[0])}-${Math.round(r[1])}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  $('copy').onclick = async () => { hashNow(); try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'copied'; } catch (e) { $('copy').textContent = 'copy failed: select the address bar'; } };
+}
+function renderPanel() { if (!S) return; ({ now: renderNow, moments: renderMoments, compare: renderCompare, select: renderSelect })[tab](); }
+function setTab(t) { tab = t; for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === t); renderPanel(); }
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => setTab(b.dataset.tab);
+
+function legend() {   // a full key: every colour on the lanes decodes here, in plain words (the jargon is behind each lane's ⓘ)
+  const sw = (c, t) => `<span>${chip(c)}${t}</span>`, g = (t) => `<span class="g">${t}</span>`, top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
+  const acts = {}; for (const x of S.activity || []) acts[x.activity] = (acts[x.activity] || 0) + (x.t1 - x.t0); const tl = {}; for (const e of S.actions ? [] : S.tools) tl[e.name] = (tl[e.name] || 0) + 1;
+  const kinds = {}; for (const e of S.actions || []) kinds[e.kind] = (kinds[e.kind] || 0) + 1;
+  $('legend').innerHTML = g('calls') + (S.size_unit === 'tokens' ? sw(COL.read, 'new input ↑') + sw(COL.write, 'output ↓ (log scale)') : sw(COL.write, 'brain decision ↓ (action size)'))
+    + g(S.actions ? 'actions' : 'tools') + sw(COL.err, S.actions ? 'failed' : 'error') + (S.actions ? top(kinds, 5).map((k) => sw(KIND[k], k)).join('') : top(tl, 6).map((k) => sw(TOOL[k] || COL.dim, k)).join(''))
+    + (S.activity ? g('intentions') + top(acts, 6).map((k) => sw(ACT[k] || COL.dim, human(k))).join('') + `<span class="note">strip:</span>` + sw(PROG.advancing, 'advancing') + sw(PROG.stuck, 'stuck') + sw(PROG.backtracking, 'backtracking') + `<span><span class="sh">▼</span>activity change</span>` : '')
+    + (S.ratings ? g('perceived') + `<span title="each rated 60 s window">1 = thrash (frantic) … 7 = chill (calm)</span>` + `<button id="cav" class="small" style="padding:0 6px;font-size:11px;color:#ffb46b;border-color:#5a4020" title="AI raters under-report stuck; scatter is read inversely from the orb; hedging is not legible; timing is estimated">⚠ rater caveats</button>` + `<span><span class="sh" style="color:#e8edf7">●</span>log raters</span><span><span class="sh" style="color:${COL.acc}">◆</span>vision raters</span>` + sw(STATE.productive, 'productive') + sw(STATE.stuck, 'stuck') + sw(STATE.looping, 'looping') + sw(STATE.idle_waiting, 'idle') + sw(STATE.split, 'raters split') : '')
+    + g('orb model') + C.ORB.map((o) => sw(o[3], o[1])).join('') + `<span class="note">R = orb radius · pu = puff units (1 pu ≈ the colour one full 20,000-token read or write leaves) · au = arbitrary units · shaded = at rest · <span style="color:#ffb46b">⌇</span> a long pause was cut here · ⓘ explains a lane</span>`
+    + (MS.length ? g('moments') + [...new Set(MS.slice(0, 6).map((m) => m.kind))].map((k) => sw(MOMC[k], C.MOMENT_KINDS[k])).join('') + `<span class="note">bars on the time axis (list: Moments tab)</span>` : '');
+  if ($('cav')) $('cav').onclick = () => $('dlg').showModal();
+  $('legend').classList.remove('open');
+}
+
+// ---------- popover ----------
+function showInfo(r, x, y) {
+  const i = (r.k === 'orb' ? INFO.orb(r) : INFO[r.k]()); const p = $('pop'); p.innerHTML = `<h4>${esc(i.h)}</h4>${i.p.map((t) => `<p>${esc(t)}</p>`).join('')}${i.u ? `<p class="u">${esc(i.u)}</p>` : ''}`;
+  p.style.display = 'block'; p.style.left = Math.min(window.innerWidth - 350, x + 12) + 'px'; p.style.top = Math.min(window.innerHeight - p.offsetHeight - 8, y) + 'px';
+}
+document.addEventListener('mousedown', (e) => { if (!$('pop').contains(e.target)) $('pop').style.display = 'none'; }, true);
+$('legend').addEventListener('click', (e) => { if (e.target.closest('button')) return; $('legend').classList.toggle('open'); });   // short windows: the key is one line; click to open it over the lanes
+$('help').onclick = () => $('dlg').showModal(); $('dlgclose').onclick = () => $('dlg').close();
+
+// ---------- interaction ----------
+let drag = null, mdrag = null;
+const rowAt = (y) => ROWS.find((r) => y >= r.y && y < r.y + r.h);
+cv.addEventListener('wheel', (e) => { e.preventDefault(); if (!S) return;
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || (e.shiftKey && !e.ctrlKey)) { const d = (e.deltaX || e.deltaY) / PW() * (view.b - view.a); view = C.clampView({ a: view.a + d, b: view.b + d }, S.lo, S.hi); }
+  else { const t = e.offsetX > LABW ? T(e.offsetX) : (view.a + view.b) / 2, f = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)); view = C.zoomAt(view, t, f, S.lo, S.hi); }
+  draw(); hashSoon(); }, { passive: false });
+cv.addEventListener('mousedown', (e) => { if (!S) return; if (e.offsetX < LABW) { const r = rowAt(e.offsetY); if (r && r.k !== 'axis') showInfo(r, e.clientX, e.clientY); return; }
+  drag = { x: e.offsetX, a: view.a, b: view.b, moved: false, sel: e.shiftKey, t0: T(e.offsetX) }; cv.focus({ preventScroll: true }); });
+const offX = (e) => e.clientX - cv.getBoundingClientRect().left;   // drags are tracked on the window: leaving the canvas mid-drag does not drop them
+window.addEventListener('mouseup', (e) => { if (mdrag && S && (play.t < view.a || play.t > view.b)) { const m = (view.b - view.a) * 0.04; seek(Math.max(view.a + m, Math.min(view.b - m, play.t)), false); }   // threshold tl3 #2: a dragged overview box never leaves the playhead (and the orb) outside the view: the playhead moves to its nearest edge
+  if (drag && S) { if (!drag.moved && e.target === cv && e.offsetX > LABW && !drag.sel) seek(T(e.offsetX), false); if (drag.sel && drag.moved) { if (tab !== 'select') setTab('select'); else renderSelect(); hashSoon(); } } drag = null; mdrag = null; mini.style.cursor = 'grab'; });
+window.addEventListener('mousemove', (e) => { if (!S) return; const ox = offX(e);
+  if (mdrag) { const d = (ox - mdrag.x) / PW() * (S.hi - S.lo), sp = view.b - view.a; view = C.clampView({ a: mdrag.a + d, b: mdrag.a + d + sp }, S.lo, S.hi); draw(); hashSoon(); return; }
+  if (drag) { const dx = ox - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+    if (drag.moved && drag.sel) { const t1 = Math.max(S.lo, Math.min(S.hi, T(ox))); sel = [Math.min(drag.t0, t1), Math.max(drag.t0, t1)]; }
+    else if (drag.moved) { const dt = dx / PW() * (drag.b - drag.a); view = C.clampView({ a: drag.a - dt, b: drag.b - dt }, S.lo, S.hi); hashSoon(); } }
+  if (e.target !== cv) { if (drag) draw(); return; }
+  hover = e.offsetX > LABW && !drag ? T(e.offsetX) : null; cv.style.cursor = e.offsetX < LABW ? (rowAt(e.offsetY) && rowAt(e.offsetY).k !== 'axis' ? 'help' : 'default') : drag && drag.moved && !drag.sel ? 'grabbing' : 'crosshair'; draw(); });
+cv.addEventListener('mouseleave', () => { hover = null; draw(); });
+cv.addEventListener('dblclick', (e) => { if (e.offsetX > LABW) { view = C.zoomAt(view, T(e.offsetX), 0.5, S.lo, S.hi); draw(); hashSoon(); } });
+// touch: one finger pans, two fingers pinch-zoom
+let touch = null;
+cv.addEventListener('touchstart', (e) => { const ts = [...e.touches].map((t) => t.clientX); touch = { ts, v: { ...view } }; }, { passive: true });
+cv.addEventListener('touchmove', (e) => { if (!touch || !S) return; e.preventDefault(); const ts = [...e.touches].map((t) => t.clientX), r = cv.getBoundingClientRect(), sp = touch.v.b - touch.v.a;
+  if (ts.length === 1 && touch.ts.length === 1) { const d = (ts[0] - touch.ts[0]) / PW() * sp; view = C.clampView({ a: touch.v.a - d, b: touch.v.b - d }, S.lo, S.hi); }
+  else if (ts.length >= 2 && touch.ts.length >= 2) { const d0 = Math.abs(touch.ts[1] - touch.ts[0]) || 1, d1 = Math.abs(ts[1] - ts[0]) || 1, cxm = (touch.ts[0] + touch.ts[1]) / 2 - r.left, tc = touch.v.a + (cxm - LABW) / PW() * sp; view = C.zoomAt(touch.v, tc, d0 / d1, S.lo, S.hi); }
+  draw(); }, { passive: false });
+cv.addEventListener('touchend', () => { touch = null; hashSoon(); });
+// minimap: drag the box, or click to centre the view there
+const miniT = (x) => S.lo + (x - LABW) / PW() * (S.hi - S.lo);
+mini.addEventListener('mousedown', (e) => { if (!S || e.offsetX < LABW) { if (S) showInfo({ k: 'mini' }, e.clientX, e.clientY); return; } const t = miniT(e.offsetX), sp = view.b - view.a;
+  if (t < view.a || t > view.b) { view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); seek(t, false); }   // a click outside the box moves the view AND the playhead (the orb follows)
+  mdrag = { x: e.offsetX, a: view.a }; mini.style.cursor = 'grabbing'; draw(); });
+$('scrub').addEventListener('input', (e) => seek(F.scrubToT(e.target.value, S.lo, S.hi)));
+const zoomBy = (f) => { view = C.zoomAt(view, play.t >= view.a && play.t <= view.b ? play.t : (view.a + view.b) / 2, f, S.lo, S.hi); draw(); hashSoon(); };
+const pan = (fr) => { const d = (view.b - view.a) * fr; view = C.clampView({ a: view.a + d, b: view.b + d }, S.lo, S.hi); draw(); hashSoon(); };
+const fit = () => { view = { a: S.lo, b: S.hi }; draw(); hashSoon(); };
+const toInteresting = () => { view = { a: DEF.a, b: DEF.b }; seek(DEF.t, false); };
+const jump = (dir) => { const t = C.nextEvent(EVS, play.t, dir); if (t == null) return; const sp = view.b - view.a; if (t < view.a + sp * 0.1 || t > view.b - sp * 0.1) view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); seek(t, false); };
+const step = (dir) => { const t = C.stepCall(S, play.t, dir); if (t != null) seek(t); };
+$('zin').onclick = () => zoomBy(0.5); $('zout').onclick = () => zoomBy(2); $('fit').onclick = fit; $('interesting').onclick = toInteresting; $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);
+for (const b of document.querySelectorAll('#speeds button')) b.onclick = () => setSpeed(+b.dataset.s);
+function setSpeed(s) { play.speed = s; for (const b of document.querySelectorAll('#speeds button')) b.classList.toggle('on', +b.dataset.s === s); orbSend(false); setSync(); }
+function toggle() { play.on = !play.on; $('play').textContent = play.on ? '❚❚ pause' : '▶ play'; $('play').classList.toggle('on', play.on); play.last = performance.now();
+  if (play.on && play.t >= S.hi - 0.01) { play.t = view.a; orbSend(true); } else { orbSend(false); pauseAdopt = !play.on; }   // pause / resume NEVER re-seeks: the orb freezes at (and continues from) its exact state; a pause adopts the orb's own time as the playhead
+  setSync(); }
+$('play').onclick = toggle;
+window.addEventListener('keydown', (e) => {
+  if (!S || $('dlg').open) return; const tg = e.target.tagName; if (tg === 'SELECT' || tg === 'INPUT' || tg === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;   // the scrub bar (an INPUT) keeps its own arrow / Home / End keys
+  const k = e.key, onBtn = tg === 'BUTTON';
+  const act = { ArrowLeft: () => pan(-0.2), ArrowRight: () => pan(0.2), '+': () => zoomBy(0.5), '=': () => zoomBy(0.5), '-': () => zoomBy(2), _: () => zoomBy(2), ArrowUp: () => zoomBy(0.5), ArrowDown: () => zoomBy(2),
+    '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { sel = null; draw(); renderPanel(); hashSoon(); } }[k];
+  if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
+  if (act) { e.preventDefault(); act(); } });
+function tick(now) { if (play.on && S) { const hold = orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000;   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
+    if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; requestAnimationFrame(tick); }
+setInterval(setSync, 500);
+// ---------- deep links ----------
+let hashT = 0;
+function hashNow() { if (!S) return; history.replaceState(null, '', location.pathname + C.makeHash({ s: S.id, t: play.t, z: view.b - view.a, v: view.a, A: pins.A, B: pins.B, sel, names })); }
+function hashSoon() { if (play.on) { if (!hashT) hashT = setTimeout(() => { hashT = 0; hashNow(); }, 500); return; } clearTimeout(hashT); hashT = setTimeout(() => { hashT = 0; hashNow(); }, 250); }   // throttled while playing (a debounce never fires during play)
+window.addEventListener('hashchange', () => { const h = C.parseHash(location.hash); if (!h.s || !IX.sessions.some((s) => s.id === h.s)) return;
+  if (h.s !== (S && S.id)) { $('pick').value = h.s; load(h.s, h); return; }
+  if (h.t == null && h.z == null) return; const mine = C.makeHash({ s: S.id, t: play.t, z: view.b - view.a, v: view.a, A: pins.A, B: pins.B, sel, names }); if (mine === location.hash) return;   // our own replaceState does not fire hashchange; a pasted / edited link in the same session applies
+  load(h.s, h); });
+new ResizeObserver(() => { orbSize(); if (S) { layout(); draw(); } }).observe(document.body);
+(async () => {
+  IX = await (await fetch('timeline-data/index.json')).json(); orbSize();
+  for (const s of IX.sessions) { const l = C.sessionLabel(s); $('pick').add(new Option(l.short + (s.est_timing ? ' · est. timing' : ''), s.id)); }
+  const h = C.parseHash(location.hash), q = new URLSearchParams(location.search).get('s'), want = h.s || q;
+  if (want && IX.sessions.some((s) => s.id === want)) $('pick').value = want;
+  $('pick').onchange = () => { $('pick').blur(); if (play.on) toggle(); load($('pick').value); hashSoon(); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
+  await load($('pick').value, h); requestAnimationFrame(tick);
+})();
+window.__tl = { seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time

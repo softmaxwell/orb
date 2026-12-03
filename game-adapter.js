@@ -8,7 +8,7 @@ export const GAME_NAME = /^game-[0-9a-f]{12}$/;
 export const isGameName = (nm) => GAME_NAME.test(String(nm || ''));
 export const gameUrl = (nm) => `../dataset/traces/${nm}.json`;
 export const GAME_SIZE_TEXT = 'game actions (no token sizes)';
-export const GAME_BADGE_TEXT = 'Minecraft session \u00b7 action-sized (no LLM sizes)';
+export const GAME_BADGE_TEXT = 'a block-building game session \u00b7 action-sized (no LLM sizes)';
 export const AE_RENDER = 20;   // render units per action-equivalent (internal; never shown as tokens)
 export const ACTION_KIND = { walk_to: 'movement', run: 'movement', stop: 'movement', hold: 'movement', equip: 'movement', open: 'movement', eat: 'movement', dig: 'mining', place: 'building', craft: 'crafting', attack: 'combat', fight: 'combat', chat: 'chat', say: 'chat' };
 // kind -> [base ae, ae per second of duration]; think = deep/fast brain decisions

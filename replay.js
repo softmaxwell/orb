@@ -1,5 +1,5 @@
 // lab11/replay.js: THE DEMO PATH. ?replay=<name>[&speed=N] replays a REAL recorded call trace (lab11/traces/<name>.json: calls[] {t ms, prefill, cached, output, dur_ms, tools[{id,name}]}) into the dash page's engine.
-//  - SIZES AND TIMINGS ONLY: no text, no labels, no labels, arguments or paths reach the page; a tool name passes ONLY if it is on the generic Claude Code whitelist (hud.js TOOL_NAMES), else 'other'; ?toolnames=0 reduces it to an anonymous class 'c0'..'c7' by hash, used only as a feature bin; ids are fresh 'k<n>_<loop>_<j>').
+//  - SIZES AND TIMINGS ONLY: no text, no labels, no labels, arguments or paths reach the page; a tool name passes ONLY if it is on the generic the coding agent whitelist (hud.js TOOL_NAMES), else 'other'; ?toolnames=0 reduces it to an anonymous class 'c0'..'c7' by hash, used only as a feature bin; ids are fresh 'k<n>_<loop>_<j>').
 //  - TIMESTAMPS SHIFTED: the trace's own clock is dropped; the replay starts at a fixed fake epoch (FAKE_EPOCH, 2026-01-05 10:00 UTC) and debugState().wall = FAKE_EPOCH + engine time, so real working hours never show.
 //  - REAL TIME by default (speed 1; ?speed=4 is 4x), IDLE gaps (nothing active) longer than GAP_CAP s are shortened to GAP_CAP (idle stays visible but a 40-minute lull does not stall the demo); busy intervals and overlaps are exact (c2 Codex #2), and it LOOPS seamlessly (LOOP_GAP s of quiet, then again).
 //  - Each call = a READ of the fresh tokens (prefill - cached, 20..20000) then a WRITE of the output (10..20000), carrying event.agent {tool:null, turnKind, tools, prefill, cached, output}.
@@ -9,7 +9,9 @@
 //  The loop period counts LOOP_GAP of quiet from the END of the last-ending event (so the next cycle never overlaps a still-running write). While a replay is active dash.js forces pattern 'idle': the synthetic traffic never mixes with the real events.
 import { toolName, toolNamesOn } from './hud.js';
 import { isGameName, gameUrl, adaptGame } from './game-adapter.js';
-import { createPlayer, hardResetEngine, ffWindow, FF_DEFAULT_MS, createCheckpoints, pageSnapshot, pageRestore, planSeek, chunkSteps } from './timeline-ff.js';   // ?sync=1: the true-state fast-forward and the engine-time clock (timeline-ff.js, pure + tested)
+import { ledgerOf } from './debugstate.js';
+import { unpack as ckUnpack, stateHash as ckHash, encode as ckEncode } from './ck-codec.js';
+import { createPlayer, hardResetEngine, ffWindow, FF_DEFAULT_MS, FF_DT, createCheckpoints, pageSnapshot, pageRestore, planSeek, chunkSteps, playbackSteps, pickCkIdx } from './timeline-ff.js';   // ?sync=1: the true-state fast-forward and the engine-time clock (timeline-ff.js, pure + tested)
 const NAMES = toolNamesOn(typeof location !== 'undefined' ? location.search : '');   // s27: real WHITELISTED generic tool names by default; ?toolnames=0 = anonymous classes c0..c7
 export const FAKE_EPOCH = Date.UTC(2026, 0, 5, 10, 0, 0) / 1000, GAP_CAP = 20, LOOP_GAP = 6;
 const hc = (s) => { let h = 2166136261; for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); } return (h >>> 0) % 8; };
@@ -24,12 +26,12 @@ export function buildPlan(calls, lead = true, win = null, cap = GAP_CAP) {   // 
   else if (lead) { while (cs.length > 1 && cs[1].t - cs[0].t > LEAD_GAP) { gone.push(cs.shift()); skipped++; } }
   let t0 = win ? win.from : null, shift = 0, busyEnd = -Infinity, n = 0, nIdle = 0, carried = 0, endItem = null;   // s43: endItem = the plan item that ends last so far (a compressed gap after it is booked on it as gapAfter {trueS, playS})
   if (cs.length || (win && gone.length)) { const T0 = win ? win.from : cs[0].t;
-    for (const { c, t } of gone) { const dur = Math.max(0.3, (+c.dur_ms || 500) / 1000), left = t + 0.3 + dur - T0; if (!(left > 1e-6)) continue;   // the write (starts at t + 0.3) is still running at T0: `left` s remain
+    for (const { c, t } of gone) { const dur = Math.max(0.3, (Number.isFinite(+c.dur_ms) ? +c.dur_ms : 500) / 1000), left = t + 0.3 + dur - T0; if (!(left > 1e-6)) continue;   // the write (starts at t + 0.3) is still running at T0: `left` s remain
       const ws = t + 0.3, frac = Math.min(1, left / dur), tools = (Array.isArray(c.tools) ? c.tools : []).map((x, j) => ({ j, cls: 'c' + hc(String(x.name || '')), nm: toolName(x.name) || 'other' })), out = +c.output || 0; carried++;
       if (out * frac > 0) plan.push({ at: 0, k: 'W', tok: cl(out * frac, 10), dur: left, tk: tools.length ? 'tool' : 'text', tools, pre: 0, ca: 0, out: ws < T0 ? out * frac : out, n: -carried, carry: true, est: !!c.est, call: { at: 0, dur: left, pre: 0, ca: 0, out: ws < T0 ? out * frac : out, tools }, sh: 0 }); if (T0 + left > busyEnd) { busyEnd = T0 + left; if (out * frac > 0) endItem = plan[plan.length - 1]; } } }
   for (const { c, t } of cs) { if (t0 == null) t0 = t; n++;
     if (Number.isFinite(busyEnd) && t - busyEnd > cap) { shift += t - busyEnd - cap; nIdle++; if (endItem) endItem.gapAfter = { trueS: t - busyEnd, playS: cap }; }   // s43: the TRUE idle length rides on the item that opens the gap (states.js advances the idle drift at true-time rate while playback stays compressed)   // nothing active between busyEnd and t: an idle gap, compressed to GAP_CAP
-    const at = t - t0 - shift, dur = Math.max(0.3, (+c.dur_ms || 500) / 1000), np0 = plan.length;
+    const at = t - t0 - shift, dur = Math.max(0.3, (Number.isFinite(+c.dur_ms) ? +c.dur_ms : 500) / 1000), np0 = plan.length;
     const tools = (Array.isArray(c.tools) ? c.tools : []).map((x, j) => ({ j, cls: 'c' + hc(String(x.name || '')), nm: toolName(x.name) || 'other' })), pre = +c.prefill || 0, ca = +c.cached || 0, out = +c.output || 0, tk = tools.length ? 'tool' : 'text';
     const call = { at, dur, pre, ca, out, tools };   // c-final #3: ONE feature record per CALL (shared by its R and W phases): the session-dynamics signals read this, never the render phases
     if (pre - ca > 0) plan.push({ at, k: 'R', tok: cl(pre - ca, 20), dur: 0.5, tk: 'read', tools: [], pre, ca, out: 0, n, est: !!c.est, call });
@@ -39,6 +41,9 @@ export function buildPlan(calls, lead = true, win = null, cap = GAP_CAP) {   // 
   plan.sort((a, b) => a.at - b.at);   // stable: equal starts keep trace order
   return { plan, est: plan.some((p) => p.est), actionSized: plan.some((p) => p.action_sized), period: plan.length ? Math.max(...plan.map((p) => p.at + p.dur)) + LOOP_GAP : 0, idle: { cap, n: nIdle, savedS: shift, skipped, carried } };
 }
+// the agent record the sync path stamps on every event (cycle 0, no idle compression, 1 trace s per engine s): the working-state tracker reads it. Exported so the Node rig (orb-node.mjs) stamps the SAME record.
+export const syncAgent = (p, callT, names = true) => ({ tool: null, turnKind: p.tk, tools: p.tools.map((x) => ({ id: `k${p.n}_0_${x.j}`, name: names ? x.nm : x.cls })), prefill: p.pre, cached: p.ca, output: p.out, call: { id: `${p.n}_0`, t: callT, dur: p.call.dur, prefill: p.call.pre, cached: p.call.ca, output: p.call.out, tools: p.call.tools.map((x) => ({ id: `k${p.n}_0_${x.j}`, name: names ? x.nm : x.cls })) }, trueOff: (p.sh || 0), gapAfter: p.gapAfter ? { trueS: p.gapAfter.trueS, playS: p.gapAfter.playS } : null });
+export const NAMES_ON = NAMES;
 export const AUTO_CANDIDATES = ['cc_08', 'cc_04'];   // ?replay=auto: the richer opening wins (first-30s score; ties keep the earlier name)
 export const first30 = (plan) => { const f = plan.filter((p) => p.at < 30); return { n: f.length, big: f.filter((p) => p.k === 'W' && p.tok > 4000).length }; };
 export const richer = (a, b) => (a.big > 0) !== (b.big > 0) ? (a.big > 0 ? a : b) : (b.n > a.n ? b : a);   // a / b: { first30, ... }; one with a write over 4k tokens first, then more events
@@ -55,8 +60,10 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
   const SYNC = q.get('sync') === '1', NOIDLE = SYNC || q.get('noidle') === '1', CAP = NOIDLE ? Infinity : GAP_CAP;   // ?sync=1: the TIMELINE embed (timeline.html): trace clock 1:1 (no idle compression, no loop), driven by postMessage {type:'orb-sync', t, speed, playing}; replies {type:'orb-clock', t, playing} every 250 ms
   let playing = true, TR = null, SP = null, ffOn = false;   // SP: the sync player (the orb's trace clock = the engine's simulated time); ffOn: a fast-forward is rebuilding the state (events at 1x)
   let plan = [], period = 0, i = 0, cyc = 0, t0 = null, savedS = 0;
-  const spd = () => (ffOn ? 1 : speed);
-  const emit = (d, p, at, cyc, callT = null) => { const e = d.E.push(p.k, at, p.tok, p.dur / spd()); if (e) e.agent = { tool: null, turnKind: p.tk, tools: p.tools.map((x) => ({ id: `k${p.n}_${cyc}_${x.j}`, name: NAMES ? x.nm : x.cls })), prefill: p.pre, cached: p.ca, output: p.out, call: { id: `${p.n}_${cyc}`, t: callT != null ? callT : (p.call.at + cyc * period) / spd() + t0, dur: p.call.dur / spd(), prefill: p.call.pre, cached: p.call.ca, output: p.call.out, tools: p.call.tools.map((x) => ({ id: `k${p.n}_${cyc}_${x.j}`, name: NAMES ? x.nm : x.cls })) }, trueOff: ((p.sh || 0) + cyc * savedS) / spd(), gapAfter: p.gapAfter ? { trueS: p.gapAfter.trueS / spd(), playS: p.gapAfter.playS / spd() } : null }; };   // s43: trueOff = trace s compressed away before this event (engine s), gapAfter = the true length of the compressed idle gap it opens
+  const spd = () => (SYNC ? 1 : ffOn ? 1 : speed);   // ?sync=1: the engine always runs 1 trace second per engine second in fixed 1/60 s steps; the playback SPEED is how many of those steps run per wall second (codex tl3 #2)
+  const emit = (d, p, at, cyc, callT = null) => { if (SYNC) { const e = d.E.push(p.k, at, p.tok, p.dur); if (e) e.agent = syncAgent(p, callT, NAMES); return; }
+    const e = d.E.push(p.k, at, p.tok, p.dur / spd()); if (e) e.agent = { tool: null, turnKind: p.tk, tools: p.tools.map((x) => ({ id: `k${p.n}_${cyc}_${x.j}`, name: NAMES ? x.nm : x.cls })), prefill: p.pre, cached: p.ca, output: p.out, call: { id: `${p.n}_${cyc}`, t: callT != null ? callT : (p.call.at + cyc * period) / spd() + t0, dur: p.call.dur / spd(), prefill: p.call.pre, cached: p.call.ca, output: p.call.out, tools: p.call.tools.map((x) => ({ id: `k${p.n}_${cyc}_${x.j}`, name: NAMES ? x.nm : x.cls })) }, trueOff: ((p.sh || 0) + cyc * savedS) / spd(), gapAfter: p.gapAfter ? { trueS: p.gapAfter.trueS / spd(), playS: p.gapAfter.playS / spd() } : null }; };   // s43: trueOff = trace s compressed away before this event (engine s), gapAfter = the true length of the compressed idle gap it opens
+  // window.__replay.hashNow() = the hash of the whole simulation state (ck-codec stateHash, the tip trail blanked): the browser test compares it with the Node straight replay's (ck-build.mjs verify[]).
   // SYNC (?sync=1) law (timeline c2 fix): the orb's trace clock IS the engine's simulated time (timeline-ff.js createPlayer: it advances by the dt the engine consumed, once per step), so a pause
   // (the page's own pause: no pump, no advance) freezes the exact state and a resume continues it with no re-seek. A SEEK is a deterministic FAST-FORWARD: the engine is reset to a fresh state and
   // the events are replayed in fixed 1/60 s steps through the page's own advance(n) (no per-step render) from the session start while that fits the time budget (exact), else from a warm-up
@@ -66,44 +73,66 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
   const dashPause = (p) => { const d = window.__dash; if (d && d.ed && d.ed.setPaused) d.ed.setPaused(p); };
   const pumpSync = (ahead = 0) => { const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return 0; d.E.evSpeed = spd(); d.E.histFreeze = true; return SP.pump(ahead, spd(), d.E.t); };
   const nextTask = () => new Promise((r) => setTimeout(r, 0));
-  const clockMsg = (ack) => { const d = window.__dash, running = !!(playing && !ff && d && d.ed && !d.ed.paused); return { type: 'orb-clock', t: SP ? SP.t : 0, wall: performance.timeOrigin + performance.now(), playing: running, want: playing, speed, settling: !!ff, ack: !!ack,
-    ff: ff ? { to: ff.to, progress: Math.min(1, ff.done / Math.max(1, ff.steps)), warm: ff.warm, exact: ff.exact } : null, built, ck: { n: ck.n, every: ck.every, mb: +(ck.bytes / 1048576).toFixed(1), to: ck.last ? ck.last.t : 0 } }; };
+  const clockMsg = (ack) => { const d = window.__dash, running = !!(playing && !ff && SP && SP.ready), asked = speed;
+    return { type: 'orb-clock', t: SP ? SP.t : 0, wall: performance.timeOrigin + performance.now(), playing: running, want: playing, speed: running && pb.rate != null ? Math.min(asked, Math.max(0.05, pb.rate)) : asked, asked, rate: running && pb.rate != null ? +pb.rate.toFixed(2) : null, settling: !!ff, ack: !!ack,
+      ff: ff ? { to: ff.to, progress: Math.min(1, ff.done / Math.max(1, ff.steps)), warm: ff.warm, exact: ff.exact, fetching: !!ff.fetching } : null, built, pre: PREIX ? { n: PREIX.cks.length, mb: +(PREIX.bytes / 1048576).toFixed(1), to: PREIX.cks.length ? PREIX.cks[PREIX.cks.length - 1] : 0, every: PREIX.budget } : null, ck: { n: ck.n, every: ck.every, mb: +(ck.bytes / 1048576).toFixed(1), to: ck.last ? ck.last.t : 0 } }; };
   const report = (ack) => { if (window.parent !== window && SP) window.parent.postMessage(clockMsg(ack), location.origin); };
-  // EXACT SEEK (this commit): the state is checkpointed every CK_EVERY s of trace time during any exact fast-forward (waves.js WaveEngine.snapshot + fluid-gpu.js orb.snapshot + the chain frame + the player: timeline-ff.js pageSnapshot).
-  // A seek is then planSeek: CONTINUE the live state (when it was made only by fixed 1/60 s steps) or RESTORE the nearest checkpoint at or before t and step forward to t: bit-identical to a straight replay (lab11/timeline-snap.test.mjs), no reload.
-  // Only when neither fits the time budget does it fall back to the old warm-up (approximate, reported). Free play runs at the page's own variable dt, so it marks the state dirty (a later seek restores a checkpoint instead of continuing it).
-  let ck = createCheckpoints(), clean = false;
+  // EXACT SEEK, PRECOMPUTED (ck-build.mjs, run at export time in Node on the same orb code): timeline-data/ck/<replay>.ck.json lists the saved simulation states (the whole state: waves.js snapshot + fluid-gpu.js snapshot + the chain frame +
+  // the player), one every few trace seconds of STEPPING COST (a busy orb often, a settled one rarely), in gzipped shards. A seek fetches the shard that holds the nearest state at or before t, restores it into the live orb and steps
+  // fixed 1/60 s steps on to t: bit-identical to a straight replay from the session start (timeline-snap.test.mjs / ck-build.mjs verify), at most a couple of seconds of steps from ANY t, never from the session start. There is no warm-up
+  // approximation any more: if the checkpoint file cannot be read the page falls back to a live fast-forward and says "approximate" (or, for a short session, rebuilds from the start: exact).
+  // The page's own frame loop is switched off in ?sync=1 (a wrapper around requestAnimationFrame skips `frame`): every simulation step is one of OUR fixed 1/60 s steps (d.advance(k) steps k times, then renders once), so a seek, a pause and a
+  // playback at 0.5x / 1x / 4x / 16x all walk the same sequence of states: the playback rate is only how many steps run per wall second (timeline-ff.js playbackSteps).
+  let ck = createCheckpoints(), clean = false, PREIX = null; const pb = { acc: 0, rate: null, last: 0 }, shardC = new Map();
   const hh = () => { const d = window.__dash; return { E: d.E, orb: d.orb, basis: d.basis, SP }; };
   const snapOK = () => { const d = window.__dash; return !!(d && d.orb && d.orb.snapshot && d.orb.restoreSnapshot && d.E.snapshot && d.basis); };
   const resetTo = (d, s0) => { hardResetEngine(d.E); d.E.histFreeze = true; d.E.events.length = 0; if (d.orb && d.orb.reset) d.orb.reset(); if (d.basis) for (const k of Object.keys(d.basis)) delete d.basis[k]; SP.begin(s0); };
+  const ckBase = () => new URL(`timeline-data/ck/${encodeURIComponent(name)}`, location.href).href;
+  const loadPreIndex = () => fetch(ckBase() + '.ck.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.v === 1 && j.done && j.cks && j.cks.length) PREIX = j; }).catch(() => {});
+  async function preFetch(t) {   // -> { ckT, snap } for the saved state a seek to t starts from, or null
+    if (!PREIX) return null; const k = pickCkIdx(PREIX.cks, t); if (k < 0) return null; const si = Math.floor(k / PREIX.shardN); let sh = shardC.get(si);
+    if (!sh) { const sp = PREIX.shards[si]; if (!sp) return null; sh = fetch(new URL(sp.f, ckBase()).href).then((r) => { if (!r.ok) throw new Error('shard'); return r.arrayBuffer(); }).then((ab) => new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((ab) => ckUnpack(new Uint8Array(ab)));
+      shardC.set(si, sh); for (const key of [...shardC.keys()]) if (shardC.size > 3 && key !== si) { shardC.delete(key); break; } sh.catch(() => shardC.delete(si)); }
+    const list = await sh; return { ckT: PREIX.cks[k], snap: list[k - si * PREIX.shardN].get() };
+  }
   async function goTo(t, play) {
     const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return; playing = play;
     if (ff && ff.to === t) return;   // the same seek again: let the running fast-forward finish (it ends frozen or playing, as `playing` says)
     const can = snapOK(); if (!can && !SP.canContinue(t) && ff == null && window.parent !== window && !window.__replayFresh) { window.parent.postMessage({ type: 'orb-need-reload', t }, location.origin); return; }   // no snapshot API (a non-GL fallback orb): a dirty orb is rebuilt by reloading the page
-    const tok = ++ffTok; ffOn = true; ff = { to: t, done: 0, steps: 1, warm: 0, exact: false };
-    if (!calibrated && d.orb) { calibrated = true; dashPause(false); const a = performance.now(); d.advance(6); msStep = Math.max(0.2, (performance.now() - a) / 6); }   // measure this machine's cost per engine step before choosing how far back to replay
-    if (can && !ck.n) { resetTo(d, 0); ck.add(0, pageSnapshot(hh())); built = { from: 0, exact: true, warm: 0, how: 'start' }; clean = true; }   // the checkpoint at the session start = a fresh orb
-    const plan = can ? planSeek({ ck, SP, t, clean, msStep }) : { how: SP.canContinue(t) ? 'continue' : 'approx' };
-    if (plan.how === 'restore') { pageRestore(hh(), plan.ck.snap); built = { from: 0, exact: true, warm: 0, how: 'restore', ckT: plan.ck.t }; }
-    else if (plan.how === 'approx') { const w = ffWindow(callTs, t, msStep); resetTo(d, w.s0); built = { from: w.s0, exact: w.exact, warm: +w.warm.toFixed(1), how: 'warm' }; }
-    else built = { ...built, how: 'continue' };
-    const rec = can && built.exact; clean = true;
+    const tok = ++ffTok; ffOn = true; ff = { to: t, done: 0, steps: 1, warm: 0, exact: false, fetching: !!PREIX }; report(false);
+    if (!calibrated && d.orb) { calibrated = true; dashPause(false); const a = performance.now(); d.advance(6); msStep = Math.max(0.2, (performance.now() - a) / 6); }   // measure this machine's cost per engine step (also the pacing of playback)
+    let pre = null; if (can && PREIX) { try { pre = await preFetch(t); } catch (e) { pre = null; } if (tok !== ffTok) return; }
+    ff.fetching = false;
+    if (can && !pre && !ck.n) { resetTo(d, 0); ck.add(0, pageSnapshot(hh())); built = { from: 0, exact: true, warm: 0, how: 'start' }; clean = true; }   // no checkpoint file: the live fast-forward from the session start (exact, slow: it saves its own states as it goes)
+    let how;
+    if (pre) { const sc = SP.ready && clean && SP.canContinue(t) ? SP.stepsTo(t) : Infinity, sr = Math.max(0, Math.ceil((t - pre.ckT) / FF_DT - 1e-6)); if (sc <= sr) how = 'continue'; else { how = 'restore'; ledgerOf(d.E); pageRestore(hh(), pre.snap); built = { from: 0, exact: true, warm: 0, how: 'restore', ckT: pre.ckT, pre: true }; } }
+    else { const plan = can ? planSeek({ ck, SP, t, clean, msStep }) : { how: SP.canContinue(t) ? 'continue' : 'approx' }; how = plan.how;
+      if (how === 'restore') { pageRestore(hh(), plan.ck.snap); built = { from: 0, exact: true, warm: 0, how: 'restore', ckT: plan.ck.t }; }
+      else if (how === 'approx') { const w = ffWindow(callTs, t, msStep); resetTo(d, w.s0); built = { from: w.s0, exact: w.exact, warm: +w.warm.toFixed(1), how: 'warm' }; } }
+    if (how === 'continue') built = { ...built, how: 'continue' };
+    const rec = can && built.exact && !pre; clean = true;
     ff.steps = Math.max(1, SP.stepsTo(t)); ff.warm = built.warm; ff.exact = built.exact; dashPause(false);
     while (tok === ffTok) { const n = SP.stepsTo(t); if (n <= 0) break; const k = Math.max(1, chunkSteps(SP, ck, t, Math.max(1, Math.min(90, Math.floor(60 / Math.max(0.2, msStep)))), rec)), a = performance.now(); if (d.orb) d.advance(k); else for (let j = 0; j < k; j++) { SP.pump(1 / 60, 1, d.E.t); d.E.advance(1 / 60); } msStep = msStep * 0.7 + (performance.now() - a) / k * 0.3; ff.done += k; if (rec && ck.due(SP.t)) ck.add(SP.t, pageSnapshot(hh())); report(false); await nextTask(); }
     if (tok !== ffTok) return;
-    ff = null; ffOn = false; clean = !playing; if (!playing) dashPause(true); report(false);
+    ff = null; ffOn = false; pb.acc = 0; pb.rate = null; pb.last = performance.now(); report(false);
   }
+  // playback: this loop is the ONLY thing that steps the orb while it plays (the page's own frame is off): each frame it runs the fixed steps the wall clock x speed asks for (playbackSteps), at most what fits the frame budget
+  function pbFrame(now) { requestAnimationFrame(pbFrame); const d = window.__dash; if (!playing || ff || !SP || !SP.ready || !d || !d.orb) { pb.last = now; return; }
+    const k = playbackSteps(pb, (now - pb.last) / 1000, speed, msStep); pb.last = now; if (k > 0) { const a = performance.now(); d.advance(k); msStep = msStep * 0.8 + (performance.now() - a) / k * 0.2; } }
   if (SYNC) {
     playing = q.get('playing') === '1'; let pend = null;
+    { const st = document.createElement('style'); st.textContent = '#replaybadge,#dbgchip,#dbg,#dbgtabs,#dbghud,#f3hint,#hud,#toast,#btbadge,#edBanner{display:none!important}'; (document.head || document.documentElement).appendChild(st); }   // the timeline embed shows the orb only: the page's text overlays are hidden by the page itself before its first paint (collision tl3 #4)
+    const rafOrig = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => rafOrig((t) => { if (cb && cb.name === 'frame') { window.requestAnimationFrame(cb); return; } cb(t); });   // the page's own frame (variable dt) never steps or draws in ?sync=1: only the fixed steps below do
+    window.addEventListener('resize', () => { const d = window.__dash; if (d && d.advance && !ff) d.advance(0); });   // a resized embed redraws its (frozen) frame
     const onMsg = (m) => { speed = clampSpeed(+m.speed || 1); const want = !!m.playing, t = Math.max(0, +m.t);
       if (m.seek) goTo(t, want);
-      else if (want !== playing) { playing = want; if (want) clean = false; if (!ff) dashPause(!want); }
+      else if (want !== playing) { playing = want; pb.acc = 0; pb.last = performance.now(); }
       report(true); };
     window.__replaySyncMsg = (m) => { if (SP && SP.ready) onMsg(m); else pend = m; };
     window.addEventListener('message', (ev) => { if (ev.origin !== location.origin) return; const m = ev.data; if (!m || m.type !== 'orb-sync' || !Number.isFinite(+m.t)) return; window.__replaySyncMsg(m); });
-    setInterval(() => report(false), 100);
-    const hold = () => { const d = window.__dash; if (d && d.ed && d.ed.setPaused) dashPause(true); else setTimeout(hold, 20); }; hold();   // nothing runs before the fast-forward starts: the state is a pure function of the target
-    const bootT = performance.now(); window.__replaySyncStart = () => { const d = window.__dash; if ((!d || !d.orb) && performance.now() - bootT < 4000) return setTimeout(window.__replaySyncStart, 50); window.__replayFresh = true; const m = pend; pend = null; if (m) onMsg({ ...m, seek: true }); else goTo(WIN ? WIN.from : 0, playing); window.__replayFresh = false; };
+    setInterval(() => report(false), 100); requestAnimationFrame(pbFrame);
+    const hold = () => { const d = window.__dash; if (d && d.ed && d.ed.setPaused) dashPause(false); else setTimeout(hold, 20); }; hold();   // nothing runs before the first seek: the state is a pure function of the target
+    const bootT = performance.now(); window.__replaySyncStart = async () => { const d = window.__dash; if ((!d || !d.orb) && performance.now() - bootT < 4000) return setTimeout(window.__replaySyncStart, 50); await loadPreIndex(); window.__replayFresh = true; const m = pend; pend = null; if (m) onMsg({ ...m, seek: true }); else goTo(WIN ? WIN.from : 0, playing); window.__replayFresh = false; };
   }
   const pump = (ahead = 0) => { const d = window.__dash; if (!d || !d.E || !plan.length) return 0; d.E.evSpeed = speed; d.E.histFreeze = true; /* c6 #6: an empty trace never moves the chain through the orb's own context aging */   /* c2 Cause #7: events stamp the replay speed, so their response time constants scale with it */ if (t0 == null) t0 = d.E.t; let n = 0;
     while (n < MAX_PUSH) { const p = plan[i], at = (p.at + cyc * period) / speed + t0; if (!(at <= d.E.t + ahead)) break; if (i === 0 && cyc > 0 && d.E.__ledger) d.E.__ledger.clear(); /* final #5: a loop boundary resets the ledger (minute stats, context and the tracker's feed start the new cycle clean) */ emit(d, p, at, cyc); n++; if (++i >= plan.length) { i = 0; cyc++; } }
@@ -114,7 +143,7 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
     const get = (nm) => fetchTrace(nm).then((r) => { if (!r.ok && r.ok !== undefined) throw new Error('HTTP'); return Promise.resolve().then(() => r.json()).then((j) => (isGameName(nm) ? adaptGame(j) : j)).catch(() => { throw new Error('JSON'); }); });
     (name === 'auto' ? Promise.all(AUTO_CANDIDATES.map((nm) => get(nm).then((tr) => { const b = buildPlan(tr && tr.calls); return { nm, tr, f: first30(b.plan), n: b.plan.length }; }).catch(() => null))).then((rs) => { rs = rs.filter((r) => r && r.n); if (!rs.length) throw new Error('HTTP'); const w = rs.reduce((a, b) => (richer(a.f, b.f) === a.f ? a : b)); return { tr: w.tr, nm: w.nm }; }) : get(name).then((tr) => ({ tr, nm: name }))).then(({ tr, nm }) => {
     let idle, est, actionSized; ({ plan, period, idle, est, actionSized } = buildPlan(tr && tr.calls, !NOIDLE, WIN, CAP)); savedS = idle ? idle.savedS : 0; TR = tr; if (SYNC) { callTs = (tr.calls || []).map((c) => (+c.t || 0) / 1000).sort((a, b) => a - b); SP = createPlayer({ calls: tr.calls, buildPlan: (c, f) => buildPlan(c, false, { from: f, len: 1e9 }, Infinity), emit: (p, at, callAt) => { const d = window.__dash; if (d && d.E) emit(d, p, at, 0, callAt); } }); SP.begin(0); setTimeout(() => window.__replaySyncStart(), 0); } if (!plan.length) { none('no calls'); return; } window.__replayState = { status: 'ok', name: nm, why: '' };
-    window.__replay = { name: nm, win: WINTXT, get speed() { return speed; }, idle, est: !!est, actionSized: !!actionSized, pump: SYNC ? pumpSync : pump, sync: SYNC, get clock() { return SYNC && SP ? SP.t : null; }, plan, epoch: FAKE_EPOCH, wall: (t) => FAKE_EPOCH + (t || 0), get done() { return false; }, get i() { return i + cyc * plan.length; }, get cycles() { return cyc; }, period };
+    window.__replay = { name: nm, win: WINTXT, get speed() { return speed; }, idle, est: !!est, actionSized: !!actionSized, pump: SYNC ? pumpSync : pump, sync: SYNC, get clock() { return SYNC && SP ? SP.t : null; }, get busy() { return !!ff; }, dump: () => { if (!SYNC || !SP || !snapOK()) return null; const e = ckEncode(pageSnapshot(hh())); let bs = ''; for (let i = 0; i < e.bin.length; i += 8192) bs += String.fromCharCode.apply(null, e.bin.subarray(i, i + 8192)); return { j: e.j, bin: btoa(bs) }; }, get built() { return built; }, get rate() { return pb.rate; }, hashNow: () => { if (!SYNC || !SP || !snapOK()) return null; const st = pageSnapshot(hh()); return ckHash({ ...st, E: { ...st.E, f: { ...st.E.f, hist: [] } } }); }, plan, epoch: FAKE_EPOCH, wall: (t) => FAKE_EPOCH + (t || 0), get done() { return false; }, get i() { return i + cyc * plan.length; }, get cycles() { return cyc; }, period };
   }).catch((e) => { console.error('[replay] failed'); none(e && e.message === 'HTTP' ? 'trace not found' : 'invalid trace JSON'); });   // proof-1202 c2 Codex #9: a FIXED message only: a parser error can quote the trace text, so no e.message and no err object reach the page or the console
   }
 }

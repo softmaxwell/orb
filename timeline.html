@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Orb session timeline</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { --bg:#0a0c12; --panel:#0d1017; --panel2:#11151e; --line:#1e2636; --text:#cfd6e4; --dim:#8d97ab; --acc:#ffc446; --read:#3ddfff; --write:#ff3ddf; --ok:#4ade80; --err:#ff5c5c; --orb: 300px; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif; display:flex; flex-direction:column; overflow:hidden; }
+  .mono, #clock, .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  header { background:var(--panel); border-bottom:1px solid var(--line); padding:6px 12px 6px; display:flex; flex-direction:column; gap:5px; flex:none; }
+  .row { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; min-width:0; }
+  header h1 { font-size:14px; margin:0; color:var(--acc); font-weight:650; white-space:nowrap; }
+  #purpose { color:var(--text); font-size:12.5px; flex:1 1 560px; min-width:0; }
+  @media (min-width: 1700px) { #purpose { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } }   /* wide screens: the title row stays one line */
+  .badge { padding:1px 8px; border-radius:10px; background:#1e2636; color:var(--acc); font-size:11.5px; white-space:nowrap; border:1px solid #2a3550; }
+  .badge.dim { color:var(--dim); }
+  select, button { background:#151a24; color:var(--text); border:1px solid #2a3346; border-radius:4px; padding:3px 8px; font:inherit; font-size:12.5px; cursor:pointer; }
+  button:hover { border-color:#3c4966; }
+  button.on { background:var(--acc); color:#1a1400; border-color:var(--acc); }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  #pick { max-width:100%; }
+  .grp { display:inline-flex; gap:0; } .grp button { border-radius:0; margin-left:-1px; } .grp button:first-child { border-radius:4px 0 0 4px; margin-left:0; } .grp button:last-child { border-radius:0 4px 4px 0; }
+  .lbl { color:var(--dim); font-size:11.5px; }
+  #clock { color:#fff; font-size:12px; white-space:nowrap; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns: var(--orb) minmax(0,1fr); }
+  #left { border-right:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; min-width:0; }
+  #orbwrap { position:relative; width:var(--orb); height:var(--orb); background:#000; flex:none; }
+  #orb { width:100%; height:100%; border:0; display:block; }
+  #orbwrap.busy #orb { opacity:.35; } #orbwrap::after { content:'orb stepping to the playhead'; position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:11px; color:var(--acc); opacity:0; pointer-events:none; transition:opacity .15s; } #orbwrap.busy::after { opacity:1; }
+  #orbnote { display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center; min-width:0; padding:4px 8px; font-size:11.5px; color:var(--dim); border-bottom:1px solid var(--line); flex:none; }
+  #sync { white-space:normal; min-width:0; overflow-wrap:anywhere; line-height:1.25; } #sync i { display:inline-block; width:8px; height:8px; border-radius:50%; background:#555; margin-right:5px; vertical-align:0; }
+  #sync.ok i { background:var(--ok); } #sync.ok { color:#bfe9cc; } #sync.off i { background:var(--acc); }
+  #tabs { display:flex; border-bottom:1px solid var(--line); flex:none; }
+  #tabs button { flex:1; border:0; border-radius:0; background:transparent; padding:5px 2px; color:var(--dim); border-bottom:2px solid transparent; font-size:12px; }
+  #tabs button.on { color:var(--text); border-bottom-color:var(--acc); background:transparent; }
+  #readout { flex:1; min-height:0; overflow-y:scroll; overflow-x:hidden; padding:6px 10px 14px; font-size:12px; scrollbar-width:thin; scrollbar-color:#5a6785 #151a24;
+    background:linear-gradient(var(--panel) 30%,#0000) top/100% 18px no-repeat local, linear-gradient(#0000,var(--panel) 70%) bottom/100% 18px no-repeat local, linear-gradient(#0000,#ffc44655) bottom/100% 10px no-repeat scroll; }
+  #readout::-webkit-scrollbar { width:9px; } #readout::-webkit-scrollbar-track { background:#151a24; } #readout::-webkit-scrollbar-thumb { background:#5a6785; border-radius:4px; }
+  #readout .scrollhint { color:var(--dim); font-size:10.5px; }
+  .kv { display:grid; grid-template-columns: 74px minmax(0,1fr); gap:2px 8px; } .kv > b { color:var(--acc); font-weight:600; } .kv > span { overflow-wrap:anywhere; }
+  .orbgrid { display:grid; grid-template-columns: 1fr auto; gap:0 8px; font-family:ui-monospace,Menlo,monospace; font-size:11px; }
+  .orbgrid span:nth-child(2n) { text-align:right; color:#fff; } .orbgrid span:nth-child(4n+1) { }
+  .sec { color:var(--dim); margin:5px 0 2px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .mom { display:flex; gap:6px; align-items:flex-start; width:100%; text-align:left; margin:0 0 3px; padding:4px 6px; background:var(--panel2); }
+  .mom i { flex:none; width:9px; height:9px; border-radius:2px; margin-top:3px; }
+  .mom .t { font-family:ui-monospace,Menlo,monospace; color:#fff; white-space:nowrap; }
+  table.cmp { width:100%; border-collapse:collapse; font-size:11.5px; table-layout:fixed; } table.cmp td, table.cmp th { padding:2px 3px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+  table.cmp th { color:var(--acc); text-align:left; font-weight:600; } table.cmp td:first-child { color:var(--dim); width:64px; }
+  .snap { width:100%; aspect-ratio:1; background:#000; display:block; border:1px solid var(--line); }
+  #right { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  #legend { flex:none; padding:4px 10px 4px; border-bottom:1px solid var(--line); color:var(--dim); font-size:11.5px; display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; }
+  #legend .g { color:var(--text); font-weight:600; margin-right:-6px; }
+  #legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:3px; vertical-align:-1px; }
+  #legend .sh { font-family:ui-monospace,Menlo,monospace; margin-right:2px; }
+  #legend.full { max-height:40vh; overflow:auto; }
+  #mini { display:block; flex:none; cursor:grab; }
+  #cvwrap { flex:1; min-height:0; position:relative; overflow-y:auto; overflow-x:hidden; }
+  #cv { display:block; cursor:crosshair; }
+  #cv:focus-visible { outline-offset:-3px; }   /* an inset ring: #cvwrap clips outside the canvas */
+  #scrub:focus-visible { outline-offset:3px; }
+  #scrubrow { flex:none; display:flex; align-items:center; gap:8px; padding:2px 10px 4px; border-top:1px solid var(--line); }
+  #scrub { flex:1; margin:0; accent-color: var(--acc); }
+  #pop { position:fixed; z-index:30; max-width:340px; background:#161c28; border:1px solid #34405a; border-radius:6px; padding:8px 10px; font-size:12px; box-shadow:0 6px 24px #000a; display:none; }
+  #pop h4 { margin:0 0 4px; color:var(--acc); font-size:12.5px; } #pop p { margin:3px 0; } #pop .u { color:var(--dim); }
+  dialog { background:#11151e; color:var(--text); border:1px solid #34405a; border-radius:8px; max-width:720px; width:92vw; max-height:86vh; padding:14px 18px; }
+  dialog::backdrop { background:#000a; } dialog h3 { color:var(--acc); margin:4px 0 6px; font-size:14px; } dialog li { margin:3px 0; } dialog p { margin:4px 0; }
+  .kbd { font-family:ui-monospace,Menlo,monospace; background:#1e2636; border-radius:3px; padding:0 4px; font-size:11px; }
+  .note { color:var(--dim); font-size:11px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  select.small { padding:2px 4px; font-size:12px; }
+  /* short windows (a 1100x700 laptop): the key folds to one line (click it to open it over the lanes), so every lane keeps a readable height and the lanes do not scroll inside their pane (codex tl3 #7) */
+  @media (max-height: 820px) { #legend { max-height:22px; overflow:hidden; cursor:pointer; position:relative; } #legend::before { content:'key \25BE'; color:var(--acc); font-weight:600; margin-right:-4px; }
+    #legend.open { position:absolute; z-index:25; left:0; right:0; top:0; max-height:70vh; overflow:auto; background:#0d1017; box-shadow:0 8px 24px #000c; border-bottom:1px solid var(--line); } #legend.open::before { content:'key \25B4'; } }
+  @media (max-width: 1300px) { #purpose { font-size:11.5px; } #legend { font-size:10.5px; gap:1px 9px; } header { gap:3px; padding:4px 10px; } select, button { padding:2px 6px; font-size:12px; } }
+</style></head>
+<body>
+<header>
+  <div class="row">
+    <h1>Orb session timeline</h1>
+    <span id="purpose" title="One AI agent work session on one clock: what it did (calls, tools), what it meant to do (intentions), how blind AI raters saw it, and what the orb showed. Your task: help name its working states and how the orb should show each.">One AI agent work session on one clock: what it did, what it meant to do, how AI raters saw it, what the orb showed. <b>Your task:</b> help name its working states and how the orb should show each.</span>
+    <span class="badge" id="timingbadge" title="Call start times and durations are reconstructed from the transcripts (they record when a call ended, not when it started).">estimated timing</span>
+    <span class="badge" id="gapbadge" hidden></span>
+    <span class="badge dim" title="Only AI labelers and blind AI raters are shown; the owner's own ratings are not in this data.">owner ratings excluded</span>
+    <button id="help" title="What each lane means, how it was made, and the known caveats">How to read · caveats</button>
+  </div>
+  <div class="row">
+    <select id="pick" title="session (the clock starts at 0:00 = the first call, no real dates; the demo window keeps its source-session clock)" aria-label="session"></select>
+    <button id="play" title="play / pause (Space)">▶ play</button>
+    <span class="grp" id="speeds" title="playback speed"><button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="4">4×</button><button data-s="16">16×</button></span>
+    <span class="grp"><button id="prev" title="previous event: activity change, error cluster, candidate moment ( [ )">◀ event</button><button id="next" title="next event ( ] )">event ▶</button></span>
+    <span class="grp"><button id="zout" title="zoom out ( − )" aria-label="zoom out">zoom −</button><button id="zin" title="zoom in ( + )" aria-label="zoom in">zoom +</button></span>
+    <button id="interesting" title="back to this session's computed interesting moment ( I )">★ interesting</button>
+    <button id="fit" title="show the whole session ( 0 or Home )">whole session</button>
+    <span id="clock" class="num" aria-live="polite"></span>
+    <span id="lane" class="sr"></span>
+  </div>
+</header>
+<main>
+  <section id="left">
+    <div id="orbwrap"><iframe id="orb" title="orb replay at the playhead" tabindex="-1"></iframe></div>
+    <div id="orbnote"><span id="sync" title="The orb replays the same session and is steered to the playhead; green = the orb&#39;s own simulated time (compensated for the age of the reading) is within tolerance."><i></i>orb: loading</span></div>
+    <div id="tabs" role="tablist">
+      <button data-tab="now" class="on" title="lane values at the playhead (or the cursor)">Now</button>
+      <button data-tab="moments" title="ranked candidate moments computed from the lanes">Moments</button>
+      <button data-tab="compare" title="pin two moments (A / B keys) and compare them">Compare</button>
+      <button data-tab="select" title="shift-drag on the lanes to select a range">Range</button>
+    </div>
+    <div id="readout"></div>
+  </section>
+  <section id="right">
+    <div id="legend"></div>
+    <canvas id="mini" title="the whole session: drag the box to move the view, click to jump"></canvas>
+    <div id="cvwrap"><canvas id="cv" tabindex="0" aria-label="session lanes"></canvas></div>
+    <div id="scrubrow"><span class="lbl">playhead</span><input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="playhead across the whole session"><span class="lbl">wheel/pinch = zoom · drag = pan · click = seek · shift-drag = select · keys: ← → + − [ ] , . A B</span></div>
+  </section>
+</main>
+<div id="pop" role="dialog"></div>
+<dialog id="dlg">
+  <h3>How to read this page</h3>
+  <p>Everything sits on one clock: <b>0:00 is the session's first model call</b> (the 3-minute demo window instead keeps the clock of the session it was cut from, and says so on the axis); real dates and times are not in the data. Lanes, top to bottom:</p>
+  <ul>
+    <li><b>Calls</b>: one bar per model call. Up (cyan) = new input tokens (the prompt minus the part reused from cache); down (magenta) = output tokens, drawn over the interval the orb is given (from 0.3 s after the call starts, at least 0.3 s long). Log scale. Zoomed out, calls are summed per pixel bin. Play sessions have no tokens; their bars are brain decisions in action-equivalents (a rough size for one game action).</li>
+    <li><b>Tools</b>: one tick per tool call (generic tool names only), red = error. Zoomed out, ticks become a density band coloured by the commonest tool. The play session shows game actions here.</li>
+    <li><b>Intentions</b>: what the agent was doing, from an <b>AI activity labeler</b> (an AI model) that read a private, never-shared packet per segment. Opacity = labeler confidence. The thin strip underneath is progress: advancing, stuck, backtracking, unclear. ▼ marks an activity change.</li>
+    <li><b>Perceived</b>: how <b>blind AI raters</b> judged each rated 60 s window, from 1 (thrash: frantic churn) to 7 (chill: calm and steady). ● white = median of the log raters (two AI models that read the action log); ◆ amber = median of the vision raters (two AI models that saw only strips of orb pictures). The band below is the log raters' state; hatched = the raters split.</li>
+    <li><b>Orb model</b> (eight rows): a <b>model</b> of the orb: the orb's own animation code (its wave motion and skin physics) run without a screen on this session's calls, 2 samples per second, each row scaled to its session maximum (printed). It is not read off the embedded GPU orb (overlapping colour puffs are merged there and added up here), so use it for timing and size, not pixel for pixel. Shaded stretches = the agent was idle over 60 s and the orb was at rest. An orange ⌇ on the axis = a long pause that was cut to 15 minutes there.</li>
+  </ul>
+  <h3>Known caveats (they change how you read it)</h3>
+  <ul>
+    <li><b>Timing is estimated:</b> transcripts record when a call ended, not when it started; starts and durations are reconstructed. Gaps over 15 min were shortened to 15 min. Play-session decision durations are population medians.</li>
+    <li><b>AI raters under-report "stuck":</b> against a human on 20 windows they saw far less stuck or looping (the human saw 8 of 20); they trust the agent's confident narration. Treat "productive" with suspicion.</li>
+    <li><b>Scatter is read inversely from the orb:</b> AI viewers read big loops as "scattered"; the human read burstiness. They anti-correlate (r = −0.40). Only thrash↔chill holds up (human vs vision r = 0.81).</li>
+    <li><b>Vision raters cover few windows:</b> about 3 per session (the windows the owner also rated). The owner's own ratings are excluded here.</li>
+    <li><b>All raters are AI models from one family,</b> so their agreement may be inflated by shared bias.</li>
+    <li><b>"Mind" sessions are mostly the agent editing its own code,</b> not playing; the live-play session is the real in-game record.</li>
+    <li><b>The orb panel is the real orb page</b> steered to the playhead. The exporter saved the orb's whole simulation state every few seconds of work (a busy orb often, a resting one rarely) by replaying each session once in fixed 1/60 s steps. A jump fetches the nearest saved state, restores it and steps on to the playhead (at most a couple of seconds of steps), so the orb equals a straight replay from the session start, wherever you jump (checked: the saved states are bit-identical to that replay in the exporter's Node run, and the page's own state agrees with it to floating-point rounding, under 1e-8). Playing at 4× or 16× takes 4 or 16 times as many of the same steps per second; if this machine cannot, the status line says how fast the orb really runs and the playhead follows it. If a session's saved-state file is missing the panel says "APPROXIMATE" instead. The orb's dots are re-laid at rest after a jump; everything the surface, swirl, colour and ripples depend on is exact. Pause freezes that exact state.</li>
+  </ul>
+  <h3>Keys</h3>
+  <p><span class="kbd">←</span> <span class="kbd">→</span> pan · <span class="kbd">+</span> <span class="kbd">−</span> zoom · <span class="kbd">[</span> <span class="kbd">]</span> previous / next event · <span class="kbd">,</span> <span class="kbd">.</span> previous / next call · <span class="kbd">Space</span> play · <span class="kbd">0</span> whole session · <span class="kbd">I</span> interesting moment · <span class="kbd">A</span> <span class="kbd">B</span> pin · <span class="kbd">Esc</span> clear the range. The URL always holds the current view, so you can share a moment by copying it.</p>
+  <p class="note">Data: numbers, activity enums, generic tool names and ids only. No transcript text, paths or names. Full notes: TIMELINE-README.md.</p>
+  <p><button id="dlgclose" autofocus>close</button></p>
+</dialog>
+<script type="module" src="timeline.js"></script>
+</body></html>

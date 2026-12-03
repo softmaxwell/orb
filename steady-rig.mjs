@@ -1,0 +1,27 @@
+// Pure-Node twin of the page's v2 steady-write pipeline (fluid-gpu.js stepSim + epiDrive): WaveEngine -> chainGeom (page options) -> tip -> surface DRIVE.
+// runSteady({ T, N, dur, hook, tipdrive, frozen }) returns per-step records { t, tip, r, x, vt, vr, att, E, mx, kick, pierce, lam, m, endM, ratio }.
+import { WaveEngine, setTruth, axisOf, EPI } from './waves.js'; import { chainGeom, epiPushOf, tipDirFilter, sustain } from './chain3d.js'; import { REST } from './dots.js';
+import { createSurface, tipCarry, BIG, waveLaw } from './surface-sh.js';
+const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const TAUVT = +process.env.TAUVT || 0.5, TAUD = process.env.TAUD != null ? +process.env.TAUD : 1.5, TAUD0 = 0.5; export const pageLaw = () => ({ ...BIG, ...waveLaw(4), wave: 4, RSHARE: 0.8, SIGR: 0.17, RWG2: 6, RWS2: 0.12, A2MAX: 0.2, LQ: { wg2: 16, ws2: 7.1, z0: 0.13, zl: 0.02, zmax: 0.45, z1: 0.3, k1: 0.2 }, L: 12 });
+export const pageDrive = () => ({ beta: 4, gainSwell: 0.65, gainRing: 1, vmax: 3, vmin: 0.15, two: 1, pierce: 6, lmin: 3, vdown: 0.9, lobeCap: 0.75, lobeKnee: 0.5, dentFloor: 0.35, dentKnee: 0.15, paddleGate: 0.1 });
+export function runSteady({ T = 148, N = 14979, dur = 148.6, ev = null, plan = null, lead = 120, att = 0.1, tipdrive = null, frozen = false, extra = null, grid = null } = {}) {
+  setTruth(true); const E = new WaveEngine(); E.p.omegaIdle = 0; E.p.NR = 19432; E.p.NW = 15038; const NT = 34470; E.layerTok = { core: 0.5 * NT, mantle: 0.3 * NT, crust: 0.2 * NT, ref: 0.5 * NT }; E.layerFrac = { core: 0.5, mantle: 0.3, crust: 0.2 }; E.p.epi = { ...EPI, gain: 0.17, gr: 2.35, gw: 1, tokp: 1.5, rate: 2, taper: 0, phasor: 1, endr: 1, endw: 4, swing: 2.5 };
+  const S0 = axisOf(23, 66), bas = {}, o = { rest: REST, edgeAt: () => REST * 0.97, reach: 0.79, tilt: true, scale: 1, epi: { cap: 2.2, gmax: 4, pole: 1, sat: 1 } };
+  const surf = createSurface({ R: 1, ...pageLaw(), DRIVE: { ...pageDrive(), ...(tipdrive ? { tipdrive } : null), ...(extra && extra.drive ? extra.drive : null) } }), carry = tipCarry(), EPS = { has: false, prev: null }, Rk = REST * 0.97; let axisT = unit(S0); const DFS = {}; let pi = 0; E.histFreeze = true; const rec = [];
+  const dt = 1 / 60, nl = Math.round(lead * dt * 60 / 60 * 60 / 60); const n = Math.round((lead * 0 + T) / dt), nlead = 60;
+  for (let i = -nlead; i < n; i++) {
+    if (plan) { while (pi < plan.length && plan[pi].at <= i * dt + 1e-9) { const q = plan[pi++]; E.push(q.k, E.t, q.tok, q.dur); } } else if (i === 0) for (const e of (ev || [['W', N, dur]])) E.push(e[0], E.t, e[1], e[2]); E.advance(dt); const g = chainGeom(E, S0, bas, o); const tip = [...g[g.length - 1].p]; const tp = g.tip || tip; const T3 = [tp[0], tp[1], tp[2]];
+    const ratio = g.tipL0 > 1e-9 ? g.tipL / g.tipL0 : 1; EPS.ratio = ratio; EPS.has = true;
+    const r = Math.hypot(...T3), xr = r / Rk - 1, on = ratio > 1.0005; EPS.att = Math.min(1, Math.max(0, (EPS.att === undefined ? (on ? 1 : 0) : EPS.att) + (on ? 1 : -1) * dt / att)); let x = on ? (xr > 0 ? EPS.att * xr : xr) : Math.min(xr, 0);
+    let vt = 0; if (EPS.prev) { const d = [T3[0] - EPS.prev[0], T3[1] - EPS.prev[1], T3[2] - EPS.prev[2]], m = unit([T3[0] + EPS.prev[0], T3[1] + EPS.prev[1], T3[2] + EPS.prev[2]]), dm = d[0] * m[0] + d[1] * m[1] + d[2] * m[2]; vt = Math.hypot(d[0] - dm * m[0], d[1] - dm * m[1], d[2] - dm * m[2]) / dt / Rk; }
+    const em0 = g.arms[g.arms.length - 1].m; if (tipdrive) { const gg = Math.min(1, E.epiPush() / 0.02); x = epiPushOf(E.epiPush()); vt = (EPS.S = E.epiPush(), tipDirFilter(DFS, unit(T3), dt, TAUD0 + (TAUD - TAUD0) * sustain(EPS, dt)).vt); EPS.vts = EPS.vts === undefined ? vt : EPS.vts + (vt - EPS.vts) * (1 - Math.exp(-dt / TAUVT)); vt = EPS.vts * gg * gg * (3 - 2 * gg); }
+    let vr = EPS.xp !== undefined ? Math.max(0, (x - EPS.xp) / dt) : 0; EPS.xp = x; if (tipdrive) vr *= x / (x + 0.3); EPS.prev = T3.slice(); if (on && !tipdrive) vt *= EPS.att;
+    const tr = carry.next(unit(T3), dt); surf.setAxis(tr ? tr.axis : axisT); surf.drive(tipdrive && DFS.d ? DFS.d : unit(T3), x, vt, vr); surf.step(dt, tr ? tr.rate * 0.15 : (g.tipOmega || g.omega), 1);
+    if (i < 0) continue; let mx = -1e9; for (let a = 0; a < 24; a++) for (let b = 0; b < 12; b++) { const th = (a + 0.5) / 24 * 2 * Math.PI, ph = (b + 0.5) / 12 * Math.PI; mx = Math.max(mx, surf.heightAt([Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)], 1)); }
+    const di = surf.driveInfo(), em = g.arms[g.arms.length - 1].m;
+    const hg = grid ? grid.map((d) => surf.heightAt(d, 1)) : null, hr = grid ? grid.map((d) => surf.ringAt(d, 1)) : null; rec.push({ hg, hr, hTip: surf.heightAt(unit(T3), 1), hF: di.hF, hT: di.hT, t: i * dt, tip: T3, r: r / Rk, x, xr, vt, vr, att: EPS.att, E: surf.energy(), mx, kick: di.kick || 0, pierce: di.pierce || 0, lam: di.lam || 0, endM: em, S: E.epiPush(), m0: g.arms[0].m, ratio, tipL0: g.tipL0, tipL: g.tipL, ang: g.tipOmega });
+  }
+  return rec;
+}
+export const pops = (rec, key, floor, opt = {}) => { const s = []; for (let i = 1; i < rec.length; i++) s.push(Math.abs((typeof key === 'function' ? key(rec[i]) : rec[i][key]) - (typeof key === 'function' ? key(rec[i - 1]) : rec[i - 1][key]))); const pk = Math.max(...s, 1e-9), out = []; s.forEach((v, i) => { const w = s.slice(Math.max(0, i - 15), i + 16).sort((a, b) => a - b), med = Math.max(w[w.length >> 1], 0.01 * pk); if (v > floor && v / med > 3) out.push({ i: i + 1, t: rec[i + 1].t, v, r: v / med }); }); return out; };
