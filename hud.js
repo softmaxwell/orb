@@ -1,7 +1,7 @@
 // hud.js: the F3 BIG-NUMBER HUD band and the TRACES table (s36). Pure data + pure helpers, no DOM (overlay.js draws them).
 // HUD = seven tiles (READ WRITE THINK TOOL CONTEXT CACHE LATENCY), each a trace channel with a big numeral; a tile FLASHES for FLASH_MS when its event fires (intensity ~ log tokens).
 // TRACES = one row per channel the feed / replay carries, each with its "drives" string: the orb effect it controls, derived from the code paths listed in `evidence` (hud.test.mjs greps those files, so the text cannot drift from the code).
-import { BY, num } from './overlay-fields.js';
+import { BY, num, TAB_H } from './overlay-fields.js';
 import { frameRpx, fitTarget, FITD } from './camfit.js';
 export const FLASH_MS = 300, HUD_H = 104, HUD_H_COMPACT = 58, CTX_MAX = 200000;
 const KIND = { R: 'read', W: 'write', T: 'think' };
@@ -75,16 +75,18 @@ export const HUD_GLOW = 24;   // the tile glow (box-shadow 22 px + 4 spread) ble
 // Tiles go in a TOP band split into a left group (4) and a right group (3) with the central zone empty, when the band fits above the orb and each tile is >= MIN_TW wide; otherwise they split into a left column (4) and a right column (3) at the screen edges.
 // Side-mode tiles shrink (down to 44 px) so the text stacks keep >= 55 % of the height (no push off-screen at heights <= 450 px).
 export const MIN_TW = 76, clearHalf = (w, R) => Math.max(R + HUD_GLOW, 0.14 * w);
-export function hudLayout(w, h, compact = false) {
+// s45 (owner 12-03): top0 = where the band starts; when the F3 tab bar is shown the band starts UNDER it (hudTop), so the tab names never cover the tiles
+export const hudTop = (tabs) => (tabs ? TAB_H + 6 : 6);
+export function hudLayout(w, h, compact = false, top0 = 6) {
   const hh = compact ? HUD_H_COMPACT : HUD_H, gap = 6, n = TILE_KEYS.length, nl = Math.ceil(n / 2), nr = n - nl, R = orbCalmR(w, h), orb = { left: w / 2 - R, right: w / 2 + R, top: h / 2 - R, bottom: h / 2 + R }, rect = (l, t, tw, th) => ({ left: l, top: t, width: tw, height: th, right: l + tw, bottom: t + th });
   const big = hudBigPx(w, compact), half = clearHalf(w, R), sideW = w / 2 - half - 6, twL = Math.floor((sideW - gap * (nl - 1)) / nl);
-  if (6 + hh + HUD_GLOW <= orb.top && twL >= MIN_TW) {
-    const tw = twL, bg = Math.min(big, Math.max(16, Math.floor((tw - 12) / 3.1))), tiles = TILE_KEYS.map((k, i) => ({ key: k, ...(i < nl ? rect(6 + i * (tw + gap), 6, tw, hh) : rect(w - 6 - (n - i) * tw - (n - i - 1) * gap, 6, tw, hh)) }));
-    return { mode: 'top', band: rect(6, 6, w - 12, hh), tiles, big: bg, orb, stackTop: 6 + hh + 6, clear: half };
+  if (top0 + hh + HUD_GLOW <= orb.top && twL >= MIN_TW) {
+    const tw = twL, bg = Math.min(big, Math.max(16, Math.floor((tw - 12) / 3.1))), tiles = TILE_KEYS.map((k, i) => ({ key: k, ...(i < nl ? rect(6 + i * (tw + gap), top0, tw, hh) : rect(w - 6 - (n - i) * tw - (n - i - 1) * gap, top0, tw, hh)) }));
+    return { mode: 'top', band: rect(6, top0, w - 12, hh), tiles, big: bg, orb, stackTop: top0 + hh + 6, clear: half };
   }
-  const colW = Math.max(60, Math.min(170, Math.floor(w / 2 - R - HUD_GLOW - 12))), hs = Math.max(44, Math.min(hh, Math.floor((0.45 * h - 6) / nl) - gap)), bigS = hs < hh ? Math.max(14, Math.min(big, Math.round(big * hs / hh))) : big;
-  const tiles = TILE_KEYS.map((k, i) => ({ key: k, ...(i < nl ? rect(6, 6 + i * (hs + gap), colW, hs) : rect(w - 6 - colW, 6 + (i - nl) * (hs + gap), colW, hs)) }));
+  const colW = Math.max(60, Math.min(170, Math.floor(w / 2 - R - HUD_GLOW - 12))), hs = Math.max(44, Math.min(hh, Math.floor((0.45 * h - top0) / nl) - gap)), bigS = hs < hh ? Math.max(14, Math.min(big, Math.round(big * hs / hh))) : big;
+  const tiles = TILE_KEYS.map((k, i) => ({ key: k, ...(i < nl ? rect(6, top0 + i * (hs + gap), colW, hs) : rect(w - 6 - colW, top0 + (i - nl) * (hs + gap), colW, hs)) }));
   const bottom = Math.max(...tiles.map((t) => t.bottom));
-  return { mode: 'side', band: rect(6, 6, w - 12, bottom - 6), tiles, big: bigS, orb, stackTop: bottom + 6, clear: half };
+  return { mode: 'side', band: rect(6, top0, w - 12, bottom - top0), tiles, big: bigS, orb, stackTop: bottom + 6, clear: half };
 }
 export const fmtTile = (key, v) => num(BY[key], v);
