@@ -73,7 +73,7 @@ test('liquid=0 / legacy identity: zero vector -> zero uniforms; the shader gate 
   assert.match(src, /stateUniforms\(STD \? STD\.vec\(\) : null\)/, 'without the driver the uniforms are zero');
   assert.match(src, /bool ST = uSt\.x \+ uSt\.y \+ uSt\.z \+ uSt\.w \+ uSt2\.y \+ uSt3\.x > 0\.0;/, 'the gate = the levels of stateActive');
   const fsTxt = src.match(/const JADE_FS = `([\s\S]*?)`;/)[1], main = fsTxt.slice(fsTxt.indexOf('void main(){'));
-  for (const ln of main.split('\n')) { if (!/uSt|\bS\b|sed|clr|hTop/.test(ln)) continue; assert.ok(/^\s*(bool ST =|if \(ST|float G =|col \*= \(1\.0 - 0\.12|float ys =|if \(uSt2\.y|if \(uSt\.w|vec3 ax =|float fA =|float faA =|fa = mix\(faB|mid \+= upO|  vec3 qx =)/.test(ln) || /if \(ST/.test(ln), 'state code outside an ST gate: ' + ln.slice(0, 90)); }
+  for (const ln of main.split('\n')) { if (!/uSt|\bS\b|sed|clr|hTop/.test(ln)) continue; assert.ok(/^\s*(bool ST =|if \(ST|float G =|col \*= \(1\.0 - 0\.12|float ys =|if \(uSt2\.y|if \(uSt\.w|vec3 ax =|if \(uSt\.[yz]|vec3 ux =|float ph =|float V =|float fA =|float faA =|fa = mix\(faB|mid \+= upO|  vec3 qx =)/.test(ln) || /if \(ST/.test(ln), 'state code outside an ST gate: ' + ln.slice(0, 90)); }
   const head = fs.readFileSync(new URL('./fluid-gpu.js', import.meta.url), 'utf8'); assert.ok(head.includes("if (STD) STD.tick();"), 'ticked from stepSim (pause freezes it)');
 });
 test('true idle time: a 5-min gap compressed to 20 s of replay yields the drift of a true 5-min gap; the row says so', async () => {

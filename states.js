@@ -111,6 +111,9 @@ export function createStateDriver(deps, o = {}) {
       M.step(f, tr.cur && tr.cur.windows != null ? tr.cur : null, E.t, status);
       return this.vec();
     },
+    // EXACT SEEK (timeline ?sync=1): snapshot() = a deep copy of the machine's levels, its edge memories and the signal tracker's windows (deps.clone = snapshot.js deepClone, injected so this file stays import-free); restore(s) puts them back (the engine binding E0 is kept, so no reset).
+    snapshot() { const m = {}; for (const k of Object.keys(M)) if (k !== 'law') m[k] = M[k]; return deps.clone({ m, tr, sigT, status, forced }); },
+    restore(s0) { const c = deps.clone(s0); for (const k of Object.keys(M)) if (k !== 'law') delete M[k]; Object.assign(M, c.m); for (const k of Object.keys(tr)) delete tr[k]; Object.assign(tr, c.tr); sigT = c.sigT; status = c.status; forced = c.forced; E0 = source(); },
     vec() { return forced || M.v; },
     info() { const I = M.info(); if (forced) { I.forced = true; I.vec = { ...forced }; } return I; },
   };

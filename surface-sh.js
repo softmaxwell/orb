@@ -1,3 +1,4 @@
+import { deepClone } from './snapshot.js';
 // lab11/surface-sh.js: the Orb's SURFACE as a low-dimensional state (design: workbench/ideas/SH-SURFACE-SPEC-1118.md). Pure, no DOM, no GL, no deps.
 //   h(d, t) = sum_{l=1..L} sum_m a_lm(t) Y_lm(S(t)^T d)    radial displacement of the skin in units of R; Y real orthonormal (m < 0: sin m phi, m > 0: cos m phi); S(t) = the swirl frame (a rotation).
 //   MODES: a'' + 2 g_l a' + w_l^2 a = F_lm, one exact 2x2 update per step (zero-order hold on F; no substeps, any dt). Dispersion w_l^2 = WG2 l + WS2 l (l-1)(l+2): trap gravity (fluid-gpu GPU.g0 / REST = 6 /s^2, the l-law of a
@@ -48,7 +49,7 @@ export function tipTurn(p, t, dt, eps = 1e-4) {   // the CARRY option of the fra
   return dt > 0 && ang >= eps && s > 1e-12 ? { axis: [c[0] / s, c[1] / s, c[2] / s], rate: ang / dt, angle: ang } : null;
 }
 export function tipCarry(eps = 1e-4) {   // the page's per-step state of the CARRY option: next(tip, dt) = tipTurn(the previous step's tip, tip, dt) as { axis, rate } for setAxis(axis); step(dt, rate), or null (the first step, a standing tip, dt <= 0: the caller keeps the swirl axis and omega); the previous tip moves on only when time did (dt > 0)
-  let p = null, lr = 0; return { next(t, dt) { const r = p && tipTurn(p, t, dt, eps); if (dt > 0) p = norm(t); lr = r ? r.rate : 0; return r; }, get prev() { return p; }, get rate() { return lr; }, reset() { p = null; lr = 0; } };   // rate = the turn rate of the last next() (0 = the swirl option: what orb.shState() reports as cr); reset() forgets the previous tip (S10)
+  let p = null, lr = 0; return { next(t, dt) { const r = p && tipTurn(p, t, dt, eps); if (dt > 0) p = norm(t); lr = r ? r.rate : 0; return r; }, get prev() { return p; }, get rate() { return lr; }, reset() { p = null; lr = 0; }, snap() { return { p: p ? p.slice() : null, lr }; }, restoreSnap(c) { p = c.p ? c.p.slice() : null; lr = c.lr; } };   // snap / restoreSnap: the exact-seek checkpoint (timeline ?sync=1)   // rate = the turn rate of the last next() (0 = the swirl option: what orb.shState() reports as cr); reset() forgets the previous tip (S10)
 }
 export function createSurface(o = {}) {
   const P = { ...DEF, ...o }; for (const k in DEF) if (typeof DEF[k] === 'number' && !Number.isFinite(P[k]) && !(P[k] === Infinity && (k === 'KNEE' || k === 'CAP' || k === 'A2MAX'))) P[k] = DEF[k]; for (const k of ['SIGR', 'RWG2', 'RWS2', 'G', 'GR']) if (P[k] != null && !Number.isFinite(P[k])) delete P[k];   // S15 (REVIEW2 F-b): a non-finite knob (NaN from ?shrkw=abc, ?shsig=abc ...) falls back to the default (only KNEE / CAP / A2MAX may be Infinity: the BIG law's A2MAX is); the optional ring / gain overrides are dropped. A NaN RKW used to give ring events with t1 = NaN that never ended and never delivered (a leak: the step cost rose 11 -> 42 us after 3000 pushes)
@@ -139,6 +140,9 @@ export function createSurface(o = {}) {
       return e;
     },
     events: () => (HYB ? ev.reduce((n, e) => n + (e.bank ? 0 : 1), 0) : ev.length),   // events still delivering force (they are dropped when they end)
+    // EXACT SEEK (timeline ?sync=1): snapshot() = a deep copy of every piece of state step() integrates (both mode banks, the events, the carried frame S and its clock, the load, the drive contact + its eased kick); restore(s) puts it back. A pure copy, no change of any law.
+    snapshot() { return deepClone({ a, v, F, Yt, aS: HYB ? aS : null, vS: HYB ? vS : null, aR, vR, FR, ev, ax, e1, e2, S, T, ld, c2, G, GR, pkS, dr, dAct, dTe, dInfo }); },
+    restore(s0) { const s = deepClone(s0); a.set(s.a); v.set(s.v); F.set(s.F); Yt.set(s.Yt); if (HYB) { aS.set(s.aS); vS.set(s.vS); aR.set(s.aR); vR.set(s.vR); FR.set(s.FR); } ev.length = 0; for (const e of s.ev) ev.push(e); ax = s.ax; e1 = s.e1; e2 = s.e2; S = s.S; T = s.T; ld = s.ld; c2 = s.c2; G = s.G; GR = s.GR; pkS = s.pkS; dr = s.dr; dAct = s.dAct; dTe = s.dTe; dInfo = s.dInfo; },
     reset() { dr = null; dTe = null; pkS = 0; a.fill(0); v.fill(0); F.fill(0); Yt.fill(0); if (HYB) { aS.fill(0); vS.fill(0); aR.fill(0); vR.fill(0); FR.fill(0); } ev.length = 0; S = [1, 0, 0, 0, 1, 0, 0, 0, 1]; T = 0; ld = 1; c2 = 1; },   // a fresh surface (S10: orb.reset() used to leave the crest standing); the swirl axis stays
     step(dt, omega = 0, load = 1) {   // advance dt: force (exact overlap with each event), exact mode update, then turn the frame; a negative / NaN / infinite dt changes nothing
       if (!(dt >= 0) || !Number.isFinite(dt)) return;

@@ -9,6 +9,7 @@
 //   READ and WRITE displace their OWN sand: r_read(theta) = |z with only the read (x) perturbation|, r_write(theta) = |z with only the write (y) perturbation|; both equal the rest sphere R0 when nothing moves.
 //   EDITOR: E.spec (null = the live default chain) is an editable term list {band,k,rho,ph(deg),wm,wr,ww,amp,on}; see exportChain / importChain.
 //   Tip z(theta,t) = sum_j rho_j (e^{i psi} + x_j + i y_j);  orb radius in direction theta:  r(theta, t) = |z(theta, t)|  = the chain length.
+import { deepClone } from './snapshot.js';   // exact-seek snapshot / restore (timeline ?sync=1; see WaveEngine.snapshot)
 export const DAMP_C = 3.0, DAMP_DK = 0.25;   // damped-wave constants (see uOf): omega_1 = 3 /s (gamma_1 = 6 /s), +25 % per extra harmonic
 export const MANTLE_K = [2, 3, 4], CRUST_K = [5, 6, 7, 8];
 // S21 r3 CORE SPLIT: the rest circle (one k = 1 phasor of length R0) is written as FIVE co-rotating k = 1 arms of visibly different length [share of the core, bend in degrees from the rest direction]. Their phasor sum is the same single circle (the rest sand is unchanged), but the chain now reads as nested epicycles winding out from the nucleus. terms() rescales so |sum| = R0 exactly.
@@ -81,8 +82,13 @@ export const fN = (N) => Math.log1p(Math.max(0, N)) / Math.log1p(200000);       
 // baseline rotating phasor of every arm (its own c_k e^{ik(theta - ct)}): the epicycles always turn
 const TAB_M = 720, TAB_N = 1440, CORE_MOD = 0.3333, TRACE_GAIN = 0.7;   // trace table: samples of the closed curve, direction bins; core term modulation scale
 const D2R = Math.PI / 180, BANDS = ['core', 'mantle', 'crust'], SMIN = 0.3, SMAX = 3;
+const SNAP_SKIP = new Set(['p', 'layerTok', 'layerFrac', 'evSpeed', 'histFreeze', 'freeze', 'extOm']);
 export class WaveEngine {
   constructor(opt = {}) { this.p = { ...DEFAULTS, ...opt }; this.t = 0; this.events = []; this.ar = 0; this.aw = 0; this.hist = []; this.histAcc = 0; this.pen = 1.3; this.corePhase = 0; this.tokEma = 0; this.acc = { R: 0, W: 0 }; this.thr = { R: 1, W: 1 }; this.seed = 12345; this.fired = 0; this.spec = null; this.R0 = null; }
+  // EXACT SEEK (timeline ?sync=1): snapshot() = a deep copy of the engine's whole simulation state (every own data field: the events, the arm / core phases, the token EMAs, the accumulators, the seed, the hist ring ...
+  // AND the debug ledger of events, which shares the event objects); restore(s) puts it back in place. The page's own configuration (p, layerFrac, layerTok, evSpeed, histFreeze, freeze, extOm) is NOT state and is kept. No visual change: nothing calls these but the sync path.
+  snapshot() { const f = {}; for (const k of Object.keys(this)) if (!SNAP_SKIP.has(k) && typeof this[k] !== 'function') f[k] = this[k]; const L = this.__ledger; return deepClone({ f, ledger: L ? { a: L.a, seq: L.seq } : null }); }
+  restore(s) { const c = deepClone(s); for (const k of Object.keys(this)) if (!SNAP_SKIP.has(k) && typeof this[k] !== 'function' && !(k in c.f)) delete this[k]; for (const k of Object.keys(c.f)) this[k] = c.f[k]; const L = this.__ledger; if (L && c.ledger) { L.a = c.ledger.a; L.seq = c.ledger.seq; } else if (L) { L.clear(); L.seq = 0; } return this; }
   rnd() { this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 4294967296; }
   // CORE SPIN (owner 11/10): the core arm turns at omega_core = omega_idle + gain * log1p(A / actRef), A = smoothed token throughput (tok/s, EMA with time constant tauAct). Busy = faster, idle = decays to omega_idle. The shown chain angle = core phase (no separate pen spin).
   arrival(t = this.t) { let r = 0; for (const e of this.events) { const lat = this.p.latency, d = e.dur || 0; if (t >= e.ta + lat && t < e.ta + d) r += e.tok / Math.max(1e-6, d - lat); } return r; }   // tokens/s arriving now (all streaming actions)
