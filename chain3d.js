@@ -102,6 +102,16 @@ export function chainGeom(E, S, basis, o = {}) {
       const F = B || (basis.fd = { t: 0, p: [0, 0, 0], v: [0, 0, 0], om: 0, fd: false, pole: false }); F.t = E.t; F.p[0] = tp[0]; F.p[1] = tp[1]; F.p[2] = tp[2]; F.v[0] = tv[0]; F.v[1] = tv[1]; F.v[2] = tv[2]; F.om = pts.tipOmega; F.fd = pts.tipFD; F.pole = pts.tipPole; } }
   return pts;
 }
+// TIP TRACE (owner 12-02 "the yellow fourier lines do not match the blue epicycle centre lines"): the yellow path is the SAME 3D chain the circles are drawn from (tilt, pole stretch, epi scale), evaluated at N+1 angles pen + 2 pi i / N about the live angle, so sample 0 and N are exactly the drawn tip. Returns world points p * fit (fit = the drawn chain's fitJoints factor), radially capped at rcap. basis is copied (calibration refs, frame), never written. Sets E.pen per sample and restores it. Drawing only.
+export function chainTipPath(E, S, basis, o = {}, N = 96, fit = 1, rcap = Infinity, out = []) {
+  const pen0 = E.pen, B = {}; if (basis) for (const k of ['e1', 'kdRef', 'endRef', 'warmS', 'warmES']) B[k] = basis[k] && typeof basis[k] === 'object' ? (Array.isArray(basis[k]) ? basis[k].slice() : { ...basis[k] }) : basis[k];
+  out.length = N + 1;
+  try { for (let i = 0; i <= N; i++) { E.pen = pen0 + 2 * Math.PI * (i % N) / N; const b = basis ? { ...B, e1: B.e1 && B.e1.slice(), warmS: B.warmS && { ...B.warmS }, warmES: B.warmES && { ...B.warmES } } : null;
+      const g = chainGeom(E, S, b, o), p = g[g.length - 1].p, q = out[i] || (out[i] = [0, 0, 0]); q[0] = p[0] * fit; q[1] = p[1] * fit; q[2] = p[2] * fit; const l = Math.hypot(q[0], q[1], q[2]); if (l > rcap) { const c = rcap / l; q[0] *= c; q[1] *= c; q[2] *= c; } } }
+  finally { E.pen = pen0; }
+  return out;
+}
+chainGeom.tipPath = chainTipPath;   // reachable wherever chainGeom already is (the page's extracted-source tests inject chainGeom, not new names)
 // S16d TIP ON THE RIM (coordinator 11-21): the plane the overlay draws the END circle in. It contains the ARM (centre = the joint, radius = |d|, d = tip - joint), so the tip lies exactly on the drawn rim, and it is turned as far toward the camera as that allows: its normal = the view axis vz (unit, toward the camera) minus its part along the arm, normalised. Returns { A1, A2, sin, rim }: A1 = the arm's unit direction (the tip is at angle 0 of the circle centre + |d| (cos a A1 + sin a A2)), A2 = the second in-plane unit vector (normal x A1), sin = the sine of the angle between the arm and the view axis = the minor / major axis ratio of the drawn ellipse (1 = face-on), rim = false when the arm points (nearly: sin <= minSin) at the camera: every plane through it is edge-on, the caller falls back on the camera-facing disc (A1 = A2 = null).
 export function rimFrame(d, vz, minSin = 0.12) {
   const l = Math.hypot(d[0], d[1], d[2]); if (!(l > 1e-12)) return { A1: null, A2: null, sin: 0, rim: false };
