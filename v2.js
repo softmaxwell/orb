@@ -6,7 +6,7 @@ export const V2 = { truth: '1', lit: '1', sh: '1', shcarry: '1', shdeep: '1', ph
 export const V2_GAINS = '1,0.8,0.3,0.1';
 export function v2Query(search = typeof location !== 'undefined' ? location.search : '') {
   const q = new URLSearchParams(search); if (!+q.get('v2')) return q;   // +null / +'' / +'0' = 0: off
-  for (const k in V2) if (!q.has(k) && !(k === 'replay' && q.has('trace'))) q.set(k, V2[k]);   // the default demo replay applies only when neither replay= nor trace= is given
+  const own = q.has('replay') || q.has('trace'); for (const k in V2) if (!q.has(k) && !(own && (k === 'replay' || k === 'from' || k === 'len'))) q.set(k, V2[k]);   // s45: the demo window (from/len of cc_42) applies only to the default demo; a given replay= / trace= plays whole   // the default demo replay applies only when neither replay= nor trace= is given
   if (!q.has('phgains') && +q.get('phshort')) q.set('phgains', V2_GAINS);   // the gains belong to the short ladder
   return q;
 }
