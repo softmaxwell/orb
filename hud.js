@@ -7,7 +7,7 @@ export const FLASH_MS = 300, HUD_H = 104, HUD_H_COMPACT = 58, CTX_MAX = 200000;
 const KIND = { R: 'read', W: 'write', T: 'think' };
 const agentOf = (e) => (e && (e.agent || (e.e && e.e.agent))) || null;
 const hc = (s) => { let h = 2166136261; for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); } return (h >>> 0) % 8; };
-// tool names (owner decision, s27): the TOOL tile and TRACES show the REAL generic tool name, but ONLY from this whitelist of Claude Code tool names (never arguments, paths or text); anything else shows as "other".
+// tool names (owner decision, s27): the TOOL tile and TRACES show the REAL generic tool name, but ONLY from this whitelist of the coding agent tool names (never arguments, paths or text); anything else shows as "other".
 // ?toolnames=0 restores the anonymous classes: 'c0'..'c7' (a raw label is hashed to the same 8 classes).
 export const TOOL_NAMES = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob', 'Task', 'Agent', 'TodoWrite', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'BashOutput', 'KillShell', 'SlashCommand', 'ExitPlanMode', 'AskUserQuestion', 'LS'];
 export const toolNamesOn = (search = '') => new URLSearchParams(search).get('toolnames') !== '0';
@@ -53,7 +53,7 @@ export const TRACES = [
   { key: 'tr_ctx', name: 'context', has: anyA((a) => a.prefill > 0), drives: OVERLAY_ONLY, evidence: [['debugstate.js', /const ctxOf = /]], absent: [['waves.js', /ctxOf/], ['fluid-gpu.js', /ctxOf/]] },
   // s43: looping, dwelling and focus change DRIVE the orb's working states (states.js, under ?liquid=1); effort, motion and spread stay overlay-only
   ...((DRV) => ['effort', 'focus', 'motion', 'spread', 'looping', 'dwelling'].map((k) => ({ key: k, name: k, signal: true, has: anyA((a) => a.prefill != null || a.output != null), drives: DRV[k] ? DRV[k][0] : OVERLAY_ONLY, evidence: [['sessionsig.js', /export const SIGNALS/]].concat(DRV[k] ? [['states.js', DRV[k][1]]] : []), ...(DRV[k] ? null : { absent: [['waves.js', /sessionsig/], ['states.js', new RegExp('\\.' + k + '\\b')]] }) })))({
-    focus: ['focus change (p <= .1) -> one ripple ring (states.js, liquid)', /s\.noiseP <= L\.ripple\.pMax/], looping: ['looping -> stuck vortex (states.js, liquid; needs 4 windows)', /smoothstep\(L\.vortex\.lo, L\.vortex\.hi, s\.looping\)/], dwelling: ['dwelling -> faster idle settle (states.js, liquid)', /this\.settleRate = 1 \+ dw/] }),
+    focus: ['focus change (p <= .1) -> one ripple ring (states.js, liquid)', /s\.noiseP <= L\.ripple\.pMax/], looping: ['looping (the same calls repeating) -> a quiet eddy in the liquid (states.js; needs 8 calls and 4 high readings in a row)', /smoothstep\(L\.vortex\.lo, L\.vortex\.hi, held\)/], dwelling: ['dwelling -> faster idle settle (states.js, liquid)', /this\.settleRate = 1 \+ dw/] }),
 ];
 export const channelsPresent = (evs) => TRACES.filter((c) => c.has(evs || [])).map((c) => c.name);
 // the live value of every channel (null = nothing yet) for the TRACES rows and their sparklines

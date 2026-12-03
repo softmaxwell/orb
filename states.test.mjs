@@ -38,20 +38,20 @@ const feed = (mode, secs = 240) => { const evs = []; const E = { t: 0, events: e
   const TOOLS = ['Read', 'Edit', 'Bash', 'Grep', 'Write', 'Glob'];
   for (E.t = 0; E.t <= secs; E.t += 0.25) {
     while (next * 2.5 + 0.2 <= E.t) { const w = Math.floor((next * 2.5 + 0.2) / 10), j = next % 4, loop = mode === 'loop', k = j % 2 ? 'W' : 'R', sz = loop ? (j % 2 ? 6000 : 300) : Math.round(80 * Math.pow(1.7, (w * 7 + j * 3 + (w % 3) * 5) % 11)), tool = loop ? 'Bash' : TOOLS[(w * 5 + j * 2 + (w >> 1)) % 6];
-      const e = E.push(k, next * 2.5 + 0.2, sz, 1.5 + (loop ? 0 : (w % 4) * 0.7)); e.agent = { turnKind: j % 2 ? 'tool' : 'read', tools: j % 2 ? [{ id: 'i' + id++, name: tool }] : [] }; next++; }
+      const e = E.push(k, next * 2.5 + 0.2, sz, 1.5 + (loop ? 0 : (w % 4) * 0.7)); e.agent = { turnKind: j % 2 ? 'tool' : 'read', tools: j % 2 ? [{ id: 'i' + id++, name: tool }] : [], prefill: sz, cached: 0, output: sz }; next++; }
     D.tick(); const v = D.vec().vortex; mx = Math.max(mx, v); n++; if (v > 0) share0++; if (E.t % 60 === 0) atSec[E.t] = v; }
   return { mx, share0: share0 / n, atSec, D }; };
 test('looping: the same actions repeating give a vortex (real SignalTracker + driver); ordinary work never does', () => {
   const L = feed('loop'), V = feed('vary');
-  assert.ok(L.atSec[60] === 0, 'not within the first 60 s (needs windows that hold): ' + L.atSec[60]); assert.ok(L.atSec[240] > 0.9, 'a real repeating loop reaches full level: ' + L.atSec[240]); assert.ok(L.share0 < 0.8, 'it has to build up');
+  assert.ok(L.atSec[0] === 0 && L.atSec[60] < 0.3, 'needs 8 calls and a held reading, so no vortex at first: ' + L.atSec[60]); assert.ok(L.atSec[240] > 0.9, 'a real repeating loop reaches full level: ' + L.atSec[240]); assert.ok(L.share0 < 0.8, 'it has to build up');
   assert.equal(V.mx, 0, 'ordinary varied work: no vortex at any time'); assert.equal(V.share0, 0);
   const row = stateRows(L.D.info())[1]; assert.match(row, /^looping (0\.9\d|1\.00) → vortex (0\.9\d|1\.00)$/);
 });
-test('looping trigger is above CHANCE and must hold: a single high reading, a reading from < 8 windows, or a chance-level reading drives nothing', () => {
+test('looping trigger must hold: a single high reading, a missing reading (< 8 calls) or an ordinary-level reading drives nothing', () => {
   const busy = [{ kind: 'W', ta: 0, dur: 1000, tok: 1 }]; const mk = (seq, valid = 12) => { let i = 0; return (t) => { const w = Math.min(seq.length, 1 + Math.floor(t / 10)); return { looping: seq[w - 1], dwelling: 0, valid, windows: w }; }; };
   const end = (sig) => run(busy, 0, 120, sig, 0.1).out.pop().v.vortex;
-  assert.equal(end(mk([0.1, 0.2, 0.3, 0.4, 0.5, 0.4, 0.3, 0.9, 0.2, 0.3, 0.2, 0.9])), 0, 'one spike at the end is not a loop'); assert.equal(end(mk(Array(12).fill(0.7))), 0, '.7 is what a random feed reads: chance, not a loop'); assert.equal(end(mk(Array(12).fill(0.98), 6)), 0, 'only 6 windows with events: too few');
-  assert.ok(end(mk([0.2, 0.3, 0.9, 0.95, 1, 0.98, 1, 0.97, 1, 1, 1, 1])) > 0.9, 'four held high windows: a loop'); assert.ok(end(mk([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.8, 0.85, 0.82, 0.8])) < 0.35, 'a held .8 is a weak loop: a faint level, never full');
+  assert.equal(end(mk([0.1, 0.2, 0.3, 0.4, 0.5, 0.4, 0.3, 0.9, 0.2, 0.3, 0.2, 0.9])), 0, 'one spike at the end is not a loop'); assert.equal(end(mk(Array(12).fill(0.7))), 0, '.7 is the bottom of the ramp: not yet a loop'); assert.equal(end(mk(Array(12).fill(0.3))), 0, '.3 is ordinary repetition'); assert.equal(end(mk(Array(12).fill(null))), 0, 'no reading (< 8 calls): nothing');
+  assert.ok(end(mk([0.2, 0.3, 0.9, 0.95, 1, 0.98, 1, 0.97, 1, 1, 1, 1])) > 0.9, 'four held high windows: a loop'); assert.ok(end(mk([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.8, 0.85, 0.82, 0.8])) < 0.5, 'a held .8 is a weak loop: a faint level, never full');
   const idle = run([{ kind: 'W', ta: 0, dur: 1, tok: 1 }], 0, 200, mk(Array(12).fill(1)), 0.1).out.pop(); assert.ok(idle.v.vortex < 0.1, 'idle drift wins over the vortex: ' + idle.v.vortex);
 });
 test('looping draws NO light: the shader has no beads, comet tails, rings or hole for it; it lives in the body flow map only', () => {
@@ -62,7 +62,7 @@ test('looping draws NO light: the shader has no beads, comet tails, rings or hol
 test('no state without its signal', () => {
   const none = run([], 0, 600).out.pop(); assert.equal(none.name, 'none'); assert.deepEqual([none.v.idle_drift, none.v.tool_wait, none.v.vortex, none.v.sleep, none.v.transition.pulse], [0, 0, 0, 0, 0]); assert.equal(stateRows(new StateMachine().info())[0], 'state: – (no events yet)');
   const demo = [{ kind: 'W', ta: 0, dur: 2, tok: 500 }]; const d = run(demo, 0, 10).out; assert.ok(d.every((x) => x.v.tool_wait === 0 && x.name !== 'tool'), 'an event with no tool fields never shows a tool wait');
-  const few = { looping: 0.95, dwelling: 0.9, valid: 3, windows: 3 }, f = run([{ kind: 'W', ta: 0, dur: 100, tok: 1 }], 0, 30, () => few).out.pop(); assert.equal(f.v.vortex, 0, 'looping with < 4 valid windows drives nothing'); assert.equal(sigOf(few).looping, null); assert.equal(sigOf(few).dwelling, null);
+  const few = { looping: 0.95, dwelling: 0.9, valid: 3, windows: 3 }, f = run([{ kind: 'W', ta: 0, dur: 100, tok: 1 }], 0, 30, () => few).out.pop(); assert.equal(f.v.vortex, 0, 'looping from only 3 windows (< persist 4) drives nothing'); assert.equal(sigOf(few).looping, 0.95, 'looping carries its own support'); assert.equal(sigOf(few).dwelling, null, 'dwelling still needs 4 windows with events');
   // focus change: a ripple only when the new window beats the noise floor
   let w = 0; const sig = (p) => (t) => { if (t >= 5 && w === 0) w = 1; return { focus: 200, noiseP: p, windows: w, valid: 1 }; };
   w = 0; const noisy = run(demo, 0, 8, sig(0.5)).out; assert.ok(noisy.every((x) => x.v.transition.pulse === 0), 'p = .5: no ripple');

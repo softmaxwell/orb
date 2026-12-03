@@ -100,7 +100,7 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
     if (ff && ff.to === t) return;   // the same seek again: let the running fast-forward finish (it ends frozen or playing, as `playing` says)
     const can = snapOK(); if (!can && !SP.canContinue(t) && ff == null && window.parent !== window && !window.__replayFresh) { window.parent.postMessage({ type: 'orb-need-reload', t }, location.origin); return; }   // no snapshot API (a non-GL fallback orb): a dirty orb is rebuilt by reloading the page
     const tok = ++ffTok; ffOn = true; ff = { to: t, done: 0, steps: 1, warm: 0, exact: false, fetching: !!PREIX }; report(false);
-    if (!calibrated && d.orb) { calibrated = true; dashPause(false); const a = performance.now(); d.advance(6); msStep = Math.max(0.2, (performance.now() - a) / 6); }   // measure this machine's cost per engine step (also the pacing of playback)
+    dashPause(false);   // (no calibration steps any more: they stepped the live orb, with the player pumping real events, BEFORE the state was reset; the cost per step is measured from the real steps below)
     let pre = null; if (can && PREIX) { try { pre = await preFetch(t); } catch (e) { pre = null; } if (tok !== ffTok) return; }
     ff.fetching = false;
     if (can && !pre && !ck.n) { resetTo(d, 0); ck.add(0, pageSnapshot(hh())); built = { from: 0, exact: true, warm: 0, how: 'start' }; clean = true; }   // no checkpoint file: the live fast-forward from the session start (exact, slow: it saves its own states as it goes)

@@ -82,11 +82,26 @@ export function recurrence(M, q = 0.3, theiler = 2, minLen = 2) {
   if (!tot) return { looping: 0, dwelling: 0, eps, n: 0 };
   return { looping: dg / tot, dwelling: vt / tot, eps, n: tot };
 }
+// ---- LOOP detector (replaces the recurrence-quantile 'looping' reading; s27 rebuild, see workbench/LOOP-DETECTOR.md).
+// CAUSAL and ABSOLUTE: at time T look at the last N calls that started before T (within W seconds) and ask whether the session is repeating itself at a fixed period.
+// Two calls MATCH when they use the same tool set (tool NAMES only) and their output size and fresh-input size agree within a log tolerance.
+// looping = max over lags 1..4 of the share of the last N calls that match the call `lag` earlier, times a support ramp min(1, n / minN); null below minN calls.
+// A random or ordinary feed scores ~0.1 median; a polling loop (check, wait, check, wait) scores 1. Cost: N x 4 comparisons per window.
+export const LOOP = { N: 12, W: 600, minN: 8, maxLag: 4, outTol: 0.15, outK: 30, freshTol: 0.3, freshK: 100, minTool: 0.3, maxAge: 120 };   // minTool: at least this share of the last N calls must name a tool (a trace with no tool names, e.g. the game feeds, cannot show a repeated TOOL sequence, so sizes alone never count as a loop)
+const lsig = (e) => { const tl = e.tools && e.tools.length ? e.tools.map((t) => String(t.name || '')).sort().join('+') : ''; const pre = e.prefill != null ? e.prefill : 0, ca = e.cached != null ? e.cached : 0; return { tl, out: e.output != null ? e.output : 0, fresh: Math.max(0, pre - ca), t: e.t_start || 0, d: e.dur_s || 0 }; };
+const lmatch = (a, b, P) => a.tl === b.tl && Math.abs(Math.log((a.out + P.outK) / (b.out + P.outK))) < P.outTol && Math.abs(Math.log((a.fresh + P.freshK) / (b.fresh + P.freshK))) < P.freshTol;
+// evs: events sorted by t_start (any superset; only t_start < T are used). returns {score, lag, n, share} or null when fewer than minN calls fall in the window.
+export function loopScore(evs, T, o) {
+  const P = o ? { ...LOOP, ...o } : LOOP, L = []; for (let i = evs.length - 1; i >= 0 && L.length < P.N; i--) { const e = evs[i].e || evs[i]; if (e.t_start >= T) continue; if (e.t_start < T - P.W) break; L.push(lsig(e)); }
+  L.reverse(); const n = L.length; if (n < P.minN) return null; if (L.filter((x) => x.tl).length < P.minTool * n || T - L[n - 1].t > P.maxAge) return { score: 0, share: 0, lag: 0, n };   // no tool names, or the last call is old: not looping now
+  let best = 0, bl = 0; for (let lag = 1; lag <= P.maxLag; lag++) { let m = 0, k = 0; for (let j = lag; j < n; j++) { k++; if (lmatch(L[j], L[j - lag], P)) m++; } const s = k ? m / k : 0; if (s > best) { best = s; bl = lag; } }
+  return { score: best * Math.min(1, n / P.N), share: best, lag: bl, n };
+}
 // ---- the tracker: time windows over an event stream, one reading per window, with 30-sample histories for sparklines
 const SPARK = '▁▂▃▄▅▆▇█';
 export function spark(arr, w = 30) { const a = arr.slice(-w).map((x) => (x == null || x !== x ? null : x)), v = a.filter((x) => x != null); if (!v.length) return ' '.repeat(Math.min(w, 1)); const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1; return a.map((x) => (x == null ? ' ' : SPARK[Math.min(7, Math.floor(((x - lo) / r) * 7.999))])).join(''); }
 export class SignalTracker {
-  constructor(o = {}) { this.winS = o.winS || 30; this.seed = o.seed || 1; this.keep = o.keep || 64; this.reset(); }
+  constructor(o = {}) { this.loopOpt = o.loop || null; this.winS = o.winS || 30; this.seed = o.seed || 1; this.keep = o.keep || 64; this.reset(); }
   reset() { this.events = []; this.seenIds = new Set(); this._callIds = null; this._effSeen = null; this.wins = []; this.hist = { effort: [], focus: [], motion: [], spread: [], looping: [], dwelling: [] }; this.Es = []; this.cur = {}; this.p = null; this.lastWin = null; this.lastT = null; this.minT = -Infinity; }   // everything, including the effort ids seen and the feed clock
   // add events (dedup by id)
   add(evs, ctx) { for (const e of evs) { if (e.t_start < this.minT) continue; /* older than the kept horizon: already pruned */ if (e.id != null && this.seenIds.has('e:' + e.id)) continue; if (e.id != null) this.seenIds.add('e:' + e.id); this.events.push({ e, ctx: ctx || null }); } this.events.sort((a, b) => a.e.t_start - b.e.t_start); }
@@ -106,10 +121,10 @@ export class SignalTracker {
       if (this.Es.length > 64) this.Es.shift();
       w.focus = fr ? fr.norm * 1000 : null; w.noiseP = np ? np.p : null; this.wins.push(w); if (this.wins.length > this.keep) this.wins.shift();
       this.prune();
-      const means = this.wins.slice(-12).map((x) => x.mean), rc = means.filter(Boolean).length >= 4 ? recurrence(means) : null, mo = motion(this.Es);
+      const means = this.wins.slice(-12).map((x) => x.mean), rc = means.filter(Boolean).length >= 4 ? recurrence(means) : null, mo = motion(this.Es), lp = loopScore(this.events, hi, this.loopOpt);   // looping = the causal LOOP detector at this window's end (dwelling keeps the recurrence measure)
       const H = this.hist, push = (k, v) => { H[k].push(v); if (H[k].length > 60) H[k].shift(); };
-      push('effort', w.effort); push('focus', w.focus); push('motion', mo); push('spread', w.spread == null ? null : w.spread * 1000); push('looping', rc ? rc.looping : null); push('dwelling', rc ? rc.dwelling : null);
-      this.cur = { effort: w.effort, focus: w.focus, noiseP: w.noiseP, motion: mo, spread: w.spread == null ? null : w.spread * 1000, looping: rc ? rc.looping : null, dwelling: rc ? rc.dwelling : null, windows: this.wins.length, valid: means.filter(Boolean).length, n: w.n }; made++;
+      push('effort', w.effort); push('focus', w.focus); push('motion', mo); push('spread', w.spread == null ? null : w.spread * 1000); push('looping', lp ? lp.score : null); push('dwelling', rc ? rc.dwelling : null);
+      this.cur = { effort: w.effort, focus: w.focus, noiseP: w.noiseP, motion: mo, spread: w.spread == null ? null : w.spread * 1000, looping: lp ? lp.score : null, loopLag: lp ? lp.lag : null, loopCalls: lp ? lp.n : 0, dwelling: rc ? rc.dwelling : null, windows: this.wins.length, valid: means.filter(Boolean).length, n: w.n }; made++;
     }
     return made;
   }

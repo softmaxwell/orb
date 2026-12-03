@@ -1,7 +1,8 @@
 // node --test lab11/sessionsig.test.mjs : hand-computed fixtures for the pure signal math (sessionsig.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { energy, noiseP, spread, motion, effort, recurrence, spark, rng, eventVec, callToEvent, SignalTracker, DIM } from './sessionsig.js';
+import fs from 'fs';
+import { loopScore, energy, noiseP, spread, motion, effort, recurrence, spark, rng, eventVec, callToEvent, SignalTracker, DIM } from './sessionsig.js';
 const close = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} vs ${b}`);
 
 test('energy distance: hand fixture', () => {
@@ -60,3 +61,21 @@ test('tracker: a quiet-then-shifted trace shows focus change, effort counted onc
   const hole = recurrence([A, A, null, A, A, A, A, A]), full = recurrence([A, A, A, A, A, A, A, A]); assert.ok(hole.dwelling < 1 || hole.n < full.n, 'a masked window removes its row and column');
   const t = new SignalTracker({ winS: 10 }); for (const s of [3, 5, 6, 8, 12, 15, 16, 17, 18, 22, 25, 27, 29, 31, 33, 35, 91, 93, 95, 97]) t.add([{ id: 'x' + s, t_start: s, kind: 'write', tokens: 100 + s, dur_ms: 500 }]); t.update(120); console.log('tracker windows/valid', t.cur.windows, t.cur.valid); assert.ok(t.cur.valid < t.cur.windows || t.cur.windows < 12, 'tracker keeps empty windows as positions'); }
 console.log('ok   recurrence masks empty windows');
+
+// ---- LOOP detector (s27 rebuild): causal, absolute; synthetic loops fire, ordinary work does not, the labelled polling windows fire
+const mkE = (t, tool, out, fresh) => callToEvent({ t: t * 1000, prefill: fresh + 5000, cached: 5000, output: out, dur_ms: 2000, tools: tool ? [{ id: 'x' + t, name: tool }] : [] }, t);
+test('loopScore: a strict poll (Bash, none, Bash, none ...) scores 1; a varied session scores low; too few calls = null; a stale loop = 0', () => {
+  const poll = []; for (let k = 0; k < 14; k++) poll.push(mkE(k * 20, k % 2 ? null : 'Bash', k % 2 ? 40 : 270, k % 2 ? 300 : 200));
+  const r = loopScore(poll, 14 * 20); assert.equal(r.lag, 2); assert.ok(r.score > 0.95, 'poll ' + r.score); assert.equal(loopScore(poll.slice(0, 5), 100), null, 'fewer than 8 calls: no reading');
+  assert.equal(loopScore(poll, 14 * 20 + 300).score, 0, 'the last call is > 120 s old: not looping now');
+  const T = ['Read', 'Edit', 'Bash', 'Grep', 'Write', 'Glob', 'Task'], g = rng(7), vary = []; for (let k = 0; k < 14; k++) vary.push(mkE(k * 20, T[Math.floor(g() * 7)], Math.round(50 + g() * 900), Math.round(100 + g() * 3000)));
+  assert.ok(loopScore(vary, 280).score < 0.5, 'varied work ' + loopScore(vary, 280).score);
+  const noTools = []; for (let k = 0; k < 14; k++) noTools.push(mkE(k * 20, null, 50, 300)); assert.equal(loopScore(noTools, 280).score, 0, 'no tool names (game feeds): sizes alone never make a loop');
+  const fut = poll.concat([mkE(1000, 'Zed', 5, 5)]); assert.equal(loopScore(fut, 14 * 20).score, r.score, 'CAUSAL: calls after T are ignored');
+});
+test('loop detector on the dataset: the owner-labelled polling windows fire, ordinary sessions do not, the old chance level is gone', { skip: !fs.existsSync(new URL('../dataset/traces/79f54f3d54e6.json', import.meta.url)) && 'the private dataset is not in this checkout' }, () => {
+  const load = (id) => JSON.parse(fs.readFileSync(new URL('../dataset/traces/' + id + '.json', import.meta.url))).calls.map((c, i) => callToEvent(c, i)), fire = (E, T) => [0, 10, 20, 30].every((d) => { const r = loopScore(E, T - d); return r && r.score > 0.75; });
+  const ops = load('79f54f3d54e6'); for (const i of [847, 1132, 1458]) assert.ok(fire(ops, i * 30 + 60), 'owner-labelled stuck/looping window ' + i + ' fires');
+  for (const id of ['2052fff1b8e8', '9e78ef2d11b9', '8476d561099d', '489021dc76e8', 'c6a598d5b986']) { const E = load(id); let n = 0, f = 0; for (let T = 60; T < E[E.length - 1].t_start + 60; T += 10) { n++; if (fire(E, T)) f++; } assert.equal(f, 0, id + ' ordinary work never fires (' + f + '/' + n + ')'); }
+  const tr = new SignalTracker({ winS: 10 }); tr.add(ops.filter((e) => e.t_start >= 25000 && e.t_start < 25500)); tr.update(25500); assert.ok(tr.cur.looping > 0.75 && tr.cur.loopLag === 2, 'the tracker reports the loop reading: ' + tr.cur.looping);
+});

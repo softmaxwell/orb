@@ -3,14 +3,14 @@
 // (sessionsig.js SignalTracker.cur: looping, dwelling, focus, noiseP, valid windows) + an optional workspace status. Output = a SMOOTH state vector that fluid-gpu.js renders:
 //   idle_drift 0..1  (grey + dye/veins settle toward screen-down; a faint 7 s breath while awake)        signal: no call in flight, no tool result pending, gap since the last call ended
 //   tool_wait  0..1  (a calm slow inner swirl, NOT grey, NOT settling)                                   signal: the last call issued tool_use(s) and no later call has started (result pending)
-//   vortex     0..1  (a small slow closed recirculation of the body's own veins / dye: the same eddy re-tracing the same path; NO added light)   signal: sessionsig looping, held above chance for 4 windows (needs >= 8 valid windows)
+//   vortex     0..1  (a small slow closed recirculation of the body's own veins / dye: the same eddy re-tracing the same path; NO added light)   signal: sessionsig looping (the LOOP detector: the same calls repeating at a fixed period), held above .7 for 4 windows
 //   transition {pulse, age} (one ripple ring running outward)                                           signal: a new signal window whose focus change beats the reshuffle noise floor (p <= .1)
 //   wake 0..1 (sediment stirs, light rises from below), sleep 0..1 (full settled heap)                  signals: the first event after a quiet spell / a workspace status 'asleep' (no trace carries one)
 // Every level is a LEVEL with a declared law (no oscillator except the declared idle breath, D-067). No signal -> the level is 0 and the overlay row says '-'.
 export const LAW = {
   idle: { g0: 3, tau: 60, rise: 1.0, fall: 0.8 },      // drift target = 1 - exp(-max(0, gap - g0) (1 + dwelling) / tau); eased up with tau rise (s), down with tau fall (s)
   tool: { rise: 1.2, fall: 0.6, omega: 0.3 },          // ease in/out (s); inner swirl rate (rad/s) at full level
-  vortex: { lo: 0.75, hi: 1.0, tau: 3, omega: 0.9, persist: 4, minValid: 8 },  // target = smoothstep(lo, hi, MIN of the last `persist` window readings of looping) (1 - idle_drift); ease (s); swirl rate (rad/s) at full level. The recurrence reading of a RANDOM feed is median .41 / 99th pct .75 (12 windows; sessionsig self-calibrates eps to the 30th percentile of distances), so only a reading ABOVE chance that HOLDS for `persist` consecutive windows (and >= minValid windows with events) counts as looping
+  vortex: { lo: 0.7, hi: 0.95, tau: 3, omega: 0.9, persist: 4 },  // target = smoothstep(lo, hi, MIN of the last `persist` window readings of looping) (1 - idle_drift); ease (s); swirl rate (rad/s) at full level. looping = sessionsig loopScore (s27 rebuild): the share of the last 12 calls that repeat a call 1-4 steps earlier (same tool names, output and fresh-input size within 15 / 30 %), 0 when the last call is > 120 s old or < 30 % of the calls name a tool, null with < 8 calls in 10 min. Ordinary work reads ~0 (median 0.00 over 22563 ticks of 31 sessions), a strict polling loop 1.0 (3 of 31 sessions poll); so a reading above .7 that HOLDS for `persist` windows is a loop. No separate windows-with-events gate: the reading carries its own 8-call support
   ripple: { pMax: 0.1, tau: 1.6, ref: 400 },           // fires on a window with focus != null and noise p <= pMax; amp = min(1, .35 + focus / ref); decays e^(-age / tau)
   wake: { tau: 2.0, min: 0.05 },                       // wake = the drift (or sleep) level the first event interrupted; decays with tau (s)
   sleep: { rise: 4, fall: 3 },                         // ease (s) of the sleep level from a workspace status
@@ -44,8 +44,8 @@ export function factsOf(entries, t) {
 // validity-gated signal values (null = not enough windows / no reading)
 export function sigOf(s) {
   if (!s) return { looping: null, dwelling: null, focus: null, noiseP: null, valid: 0, windows: 0 };
-  const ok = (s.valid || 0) >= LAW.minValid;
-  return { looping: ok && fin(s.looping) ? s.looping : null, dwelling: ok && fin(s.dwelling) ? s.dwelling : null, focus: fin(s.focus) ? s.focus : null, noiseP: fin(s.noiseP) ? s.noiseP : null, valid: s.valid || 0, windows: s.windows || 0 };
+  const ok = (s.valid || 0) >= LAW.minValid;   // dwelling still needs 4 windows with events; looping carries its own support (>= 8 calls in the last 10 min, else null)
+  return { looping: fin(s.looping) ? s.looping : null, dwelling: ok && fin(s.dwelling) ? s.dwelling : null, focus: fin(s.focus) ? s.focus : null, noiseP: fin(s.noiseP) ? s.noiseP : null, valid: s.valid || 0, windows: s.windows || 0 };
 }
 export const ZERO = () => ({ idle_drift: 0, tool_wait: 0, vortex: 0, transition: { pulse: 0, age: 0 }, wake: 0, sleep: 0, phase: { swirl: 0 }, breath: 0 });
 export class StateMachine {
@@ -63,7 +63,7 @@ export class StateMachine {
     this.wasQuiet = quiet; this.prevSleepT = sleepT;
     v.idle_drift = ease(v.idle_drift, this.driftT, this.driftT > v.idle_drift ? L.idle.rise : L.idle.fall, dt);
     v.tool_wait = ease(v.tool_wait, toolT, toolT > v.tool_wait ? L.tool.rise : L.tool.fall, dt);
-    if (s.windows !== this.lastWinL) { if (s.windows < (this.lastWinL || 0)) this.lring = []; this.lastWinL = s.windows; const lv = s.looping != null && s.valid >= L.vortex.minValid ? s.looping : null; this.lring.push(lv); if (this.lring.length > L.vortex.persist) this.lring.shift(); }
+    if (s.windows !== this.lastWinL) { if (s.windows < (this.lastWinL || 0)) this.lring = []; this.lastWinL = s.windows; const lv = s.looping != null ? s.looping : null; this.lring.push(lv); if (this.lring.length > L.vortex.persist) this.lring.shift(); }
     const held = this.lring.length >= L.vortex.persist && this.lring.every((x) => x != null) ? Math.min(...this.lring) : null; this.vortT = held != null ? smoothstep(L.vortex.lo, L.vortex.hi, held) * (1 - v.idle_drift) : 0; v.vortex = ease(v.vortex, this.vortT, L.vortex.tau, dt);
     v.sleep = ease(v.sleep, sleepT, sleepT > v.sleep ? L.sleep.rise : L.sleep.fall, dt); v.wake *= Math.exp(-dt / L.wake.tau); if (v.wake < 1e-4) v.wake = 0;
     if (s.windows > this.lastWin) { if (s.focus != null && s.noiseP != null && s.noiseP <= L.ripple.pMax) this.rip = { t0: t, amp: Math.min(1, 0.35 + s.focus / L.ripple.ref), focus: s.focus, p: s.noiseP }; this.lastWin = s.windows; }
@@ -87,7 +87,7 @@ export function stateRows(I) {
   else if (I.name === 'tool') R.push(`waiting on tool: ${f.tool.name}${f.tool.n > 1 ? ' x' + f.tool.n : ''} ${f0(f.tool.sinceS)} s · swirl ${f2(v.tool_wait)}`);
   else if (f.compressed) R.push(`state: idle ${fmtDur(f.gapS)} (replay compressed to ${f0(f.compressed.playS)} s) · drift ${f2(v.idle_drift)}`);
   else R.push(`state: idle (no call for ${f0(f.gapS)} s) · drift ${f2(v.idle_drift)}`);
-  R.push(s.looping != null ? `looping ${f2(s.looping)} → vortex ${f2(v.vortex)}` + (s.valid < LAW.vortex.minValid ? ` (a loop needs ${LAW.vortex.minValid} windows, have ${s.valid})` : '') : `looping – (needs ${LAW.minValid} windows with events, have ${s.valid || 0})`);
+  R.push(s.looping != null ? `looping ${f2(s.looping)} → vortex ${f2(v.vortex)}` + '' : 'looping – (needs 8 calls in the last 10 min)');
   R.push(s.dwelling != null ? `dwelling ${f2(s.dwelling)} → settle x${(I.targets.settleRate).toFixed(2)}` : 'dwelling –');
   R.push(I.ripple ? `focus change ${f0(I.ripple.focus)} (p ${I.ripple.p.toFixed(2)}) → ripple ${f2(v.transition.pulse)}` : `focus change ${s.focus != null ? f0(s.focus) + ' (below noise)' : '–'}`);
   R.push(I.status ? `status: ${I.status}` : 'sleep heap: – (no workspace status in this source)');
