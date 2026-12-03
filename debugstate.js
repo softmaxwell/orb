@@ -87,7 +87,7 @@ export function assemble(src, out = {}) {
   const arms = ga ? ga.slice(0, 6).map((g) => ({ i: g.i, band: ARM_BAND[g.i], k: num(g.k), len: num(g.len), w: num(g.w), wAct: num(g.wAct), wArm: num(g.wArm), rho: armRho(g.i), tiltDeg: num(g.tiltDeg), eventScale: num(g.m), mem: E && E.memName ? E.memName(g.i) : null, p: null, v: null }))
     : am ? am.slice(0, 6).map((w, i) => ({ i, band: ARM_BAND[i], k: null, len: null, w: num(w), wAct: null, wArm: null, rho: null, tiltDeg: null, eventScale: null, p: null, v: null })) : null;
   const omArms = ga ? (() => { let wl = 0, ls = 0; for (const g of ga) { wl += g.len * g.w; ls += g.len; } return ls > 1e-9 ? wl / ls : 0; })() : null;
-  out.chain = orb ? { axis: unit3(orb.axis || st.axis), axisRate: null, omega: omArms != null ? num(omArms) : co ? num(co.swirl) : num(st.omega), omegaAct: ga ? num(ga.reduce((s, g) => s + g.len * g.wAct, 0) / (ga.reduce((s, g) => s + g.len, 0) || 1)) : null, tipOmega: co ? num(co.tip) : null, tip: v3(st.tip), tipV: speedOf(src.geom && src.geom.tipV != null ? src.geom.tipV : ep && ep.tipV), tipR: ep ? num(ep.tipR) : null, scale: { kd: null, tipL: null, tipL0: null, pole: null, epiM: ep ? num(ep.ratio) : null, rs: num(st.scale) }, arms, ladder: E && E.ladder ? `${E.ladderName || 'custom'} ladder: ${[...E.ladder].map((x) => (Number.isFinite(x) ? (x < 60 ? x + ' s' : x < 3600 ? +(x / 60).toFixed(1) + ' min' : +(x / 3600).toFixed(1) + ' h') : 'session')).join(' · ')}` : null } : null;
+  out.chain = orb ? { axis: unit3(orb.axis || st.axis), axisRate: null, omega: omArms != null ? num(omArms) : co ? num(co.swirl) : num(st.omega), omegaAct: ga ? num(ga.reduce((s, g) => s + g.len * g.wAct, 0) / (ga.reduce((s, g) => s + g.len, 0) || 1)) : null, tipOmega: co ? num(co.tip) : null, tip: v3(st.tip), tipV: speedOf(src.geom && src.geom.tipV != null ? src.geom.tipV : ep && ep.tipV), tipR: ep ? num(ep.tipR) : null, scale: { kd: null, tipL: null, tipL0: null, pole: null, epiM: ep ? num(ep.ratio) : null, rs: num(st.scale) }, arms, links: linksOf(E, ga), ladder: E && E.ladder ? `${E.ladderName || 'custom'} ladder: ${[...E.ladder].map((x) => (Number.isFinite(x) ? (x < 60 ? x + ' s' : x < 3600 ? +(x / 60).toFixed(1) + ' min' : +(x / 3600).toFixed(1) + ' h') : 'session')).join(' · ')}` : null } : null;
   out.bands = bs ? { crust: { tok: lt ? num(lt.crust) : null, omega: bs.om ? num(bs.om[0]) : null, tau: 3 }, mantle: { tok: lt ? num(lt.mantle) : null, omega: bs.om ? num(bs.om[1]) : null, tau: 45 }, core: { tok: lt ? num(lt.core) : null, omega: bs.om ? num(bs.om[2]) : null, tau: 300 }, injectRate: num(bs.rate), end: num(bs.end) } : null;
   // ---- surface (null fields without ?sh=1)
   let top = null, np = 0; for (const p of pulses) { if (t != null && p.t0 <= (st.t != null ? st.t : t)) { np++; const ag = (st.t != null ? st.t : t) - p.t0; if (!top || p.A > top.amp) top = { dir: v3(p.d), amp: num(p.A), ageS: num(ag), kind: p.kind, id: null, t0: p.t0 }; } }
@@ -111,6 +111,18 @@ export function stateOf(I) {
   return { name: I.name, forced: I.forced ? true : null, gapS: num(f.gapS), gapPlayS: f.compressed ? num(f.compressed.playS) : null, drift: f.gapS != null || I.forced ? num(v.idle_drift) : null, tool: f.tool || I.forced ? { name: f.tool ? f.tool.name : null, n: f.tool ? num(f.tool.n) : null, s: f.tool ? num(f.tool.sinceS) : null, level: num(v.tool_wait) } : { ...nul.tool },
     looping: num(s.looping), vortex: s.looping != null || I.forced ? num(v.vortex) : null, dwelling: num(s.dwelling), settle: s.dwelling != null ? num(I.targets && I.targets.settleRate) : null, focus: num(s.focus), ripple: I.ripple || I.forced ? num(v.transition && v.transition.pulse) : null,
     wake: num(v.wake), sleep: I.status ? num(v.sleep) : null, status: I.status || null, rows: stateRows(I) };
+}
+
+// owner 2026-12-02 (F3 "Chain"): one row per arm, END (fastest) first down to the core, read from the REAL engine rows the drawing uses (E.terms(): the read input x along the arm, the write input y that swings it, q.epi.m the drawn size vs rest; chain3d's arm rate wAct when the page supplies the geometry). No re-derivation.
+// share = read / (read + write) of the arm's CURRENT input (the decaying responses x, y), null while neither moves; level 0..1 = how much input there is (the bar)
+export function linksOf(E, ga) {
+  if (!E || typeof E.terms !== 'function' || typeof E.xy !== 'function') return null;
+  let T; try { T = E.terms(); } catch (e) { return null; } if (!T || !T.length) return null;
+  const out = [];
+  for (let i = T.length - 1; i >= 0; i--) { const q = T[i], xy = E.xy(q), x = num(xy[0]) || 0, y = num(xy[1]) || 0, g = ga && ga[i] ? ga[i] : null, base = q.base > 0 ? q.base : 1;
+    const rd = Math.max(0, x), wr = Math.abs(y), tot = rd + wr, size = q.epi && num(q.epi.m) != null ? q.epi.m : Math.hypot(base + x, y) / base;
+    out.push({ i, band: ARM_BAND[i] || q.band || null, mem: E.memName ? E.memName(i, T.length) : null, tau: E.memOf ? num(E.memOf(i, T.length)) : null, size: num(size), spin: g ? num(g.wAct != null ? g.wAct : g.w) : num(q.wAct != null ? q.wAct : q.w), readIn: num(rd), writeIn: num(wr), readShare: tot > 0.02 ? num(rd / tot) : null, writeShare: tot > 0.02 ? num(wr / tot) : null, level: num(1 - Math.exp(-tot)) }); }
+  return out;
 }
 // the TRUE renderer from what the orb exposes (orb.jade = the jade body, with hue and jadedots; orb.shSkin = the sand skin), else the URL flags
 export function rendererKind(orb, flags) {
