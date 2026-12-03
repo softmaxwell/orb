@@ -1,4 +1,4 @@
-// node relief.test.mjs : pure-Node tests of the relief lighting (relief.js, S15 11-20, REVIEW2 F-c = (internal note). The JS twin of the draw shader's relief block against the SH surface (surface-sh.js), no browser.
+// node lab11/relief.test.mjs : pure-Node tests of the relief lighting (lab11/relief.js, S15 11-20, REVIEW2 F-c = workbench/shots/s28-review2/REVIEW2.md). The JS twin of the draw shader's relief block against the SH surface (lab11/surface-sh.js), no browser.
 //   (a) a flat skin: ubar 0, rel exactly 1   (b) u is ODD in the tilt, the saturated rel too   (c) the soft limit: the tilt stays under 50 deg, the small tilt is untouched   (d) a swell is zero-mean: 9000-token burst / 5-s read / the hybrid at the front, the key-facing and the away limb, the top and the bottom: the mean rel over the dots of the cap is 1 +- .12 (the S12 ratio gave .59 .. 1.52), a face turned to the key has rel > 1 and one turned away rel < 1
 import { createSurface, BIG, waveLaw } from './surface-sh.js';
 import { NA, NP, RHO3, LIGHT, REL, maskOf, tiltOf, reliefU, reliefRel, reliefMean } from './relief.js';
@@ -32,7 +32,7 @@ const dotRel = (P, tex) => {   // the draw shader's relief block for a dot at P 
   const Hw = Hwf(rho), eA = [-Math.sin(az), 0, Math.cos(az)], eT = [Math.cos(th) * Math.cos(az), -Math.sin(th), Math.cos(th) * Math.sin(az)], aS = dot(Hw, sA), tS = dot(Hw, sT), gs = [0, 1, 2].map((i) => tS * eT[i] + aS * eA[i]), hS = dot(Hw, hh), m = maskOf(hS, REL);
   if (!(dot(gs, gs) > 1e-10)) return { rel: 1, u: 0 }; const tv = tiltOf(gs, m, rho, hS, REL), u = reliefU(dn, tv, REL); return { rel: reliefRel(u, m, dot(Hw, tex.ubar), REL), u };
 };
-const cap = (surf, centre, N = 6000) => {   // dots on the skin within 57 deg of the swell centre, front hemisphere (the emulator of REVIEW2: (internal note)
+const cap = (surf, centre, N = 6000) => {   // dots on the skin within 57 deg of the swell centre, front hemisphere (the emulator of REVIEW2: workbench/shots/s28-review2/lightemu.mjs)
   const tex = bake(surf), c = nrm(centre), r = mulberry(5), res = { n: 0, sum: 0, lt: 0, gt: 0, litN: 0, litS: 0, shN: 0, shS: 0 };
   for (let i = 0; i < N; i++) { const d = nrm([r() - 0.5, r() - 0.5, r() - 0.5]); if (dot(d, c) < Math.cos(1.0)) continue; const hd = bil(tex.wH, d)[0], P = d.map((x) => x * (1 + hd)); if (P[2] < -0.2) continue; const q = dotRel(P, tex); res.n++; res.sum += q.rel; if (q.rel < 0.85) res.lt++; if (q.rel > 1.15) res.gt++; if (q.u > 0.05) { res.litN++; res.litS += q.rel; } else if (q.u < -0.05) { res.shN++; res.shS += q.rel; } }
   return { mean: res.sum / res.n, lt: res.lt / res.n, gt: res.gt / res.n, lit: res.litS / Math.max(1, res.litN), sh: res.shS / Math.max(1, res.shN), n: res.n, litN: res.litN, shN: res.shN, ubar: tex.ubar };

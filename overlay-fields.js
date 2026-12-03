@@ -1,4 +1,4 @@
-// overlay-fields.js: THE field registry of the F3 overlay (proof-1202 c2 Depth, structural fix). Pure data + pure helpers, no DOM.
+// lab11/overlay-fields.js: THE field registry of the F3 overlay (proof-1202 c2 Depth, structural fix). Pure data + pure helpers, no DOM.
 // EVERY value the overlay prints is rendered through fv(key, value) (label + value + unit, precision all from the row below), every header / note / status word through lab(key). So a name,
 // a unit and a precision are identical in every tier by construction, the help tier (H) is generated from this same table, and overlay-fields.test.mjs walks it.
 // Row: { key, label, unit | unitless (the reason), gloss (ONE plain sentence for a newcomer, <= 44 chars), more (hover text), tiers [1,2,3], d (decimals) | fmt ('ik' compact tokens | 'pct' | 'sig' | 'int' | 'vec' | 'text'), sign, src (path in orb.debugState() | null + local) }
@@ -51,6 +51,7 @@ def('readShare', 'read', '%', 'share of recent tokens that were reads', T123, 'a
 def('layerCrust', 'crust', 'tok', 'newest context layer: fast outer arms', T2, 'agent.ctx.layers.crust.tok', { fmt: 'ik' });
 def('layerMantle', 'mantle', 'tok', 'middle context layer', T2, 'agent.ctx.layers.mantle.tok', { fmt: 'ik' });
 def('layerCore', 'core', 'tok', 'oldest context layer: big slow arms', T2, 'agent.ctx.layers.core.tok', { fmt: 'ik' });
+def('sizeCtx', 'size = context held (slow)', 'x R0', 'orb size follows context held, slowly (25 s)', T2, 'chain.scale.rs', { d: 3, more: 'the orb radius over its rest radius. It follows the physical token ledger (volume = context held) with an e-fold of 25 s and a quarter of the cube-root volume, so one event moves it by at most 1 % of R in the first second (ctxradius.js BUDGET).' });
 word('src', 'src', 'where events come from, and its status', T2, 'src = the event source (demo or replayed trace) and its status', { src: 'agent.source' });
 word('tool', 'tool', 'tool name of the live event (n/a if none)', T2, 'tool / turn / tier = the live event\'s tool, turn kind and tier when the feed carries them', { src: 'agent.detail.tool' });
 def('queueN', 'queue', 'ev', 'events waiting to be played into the orb', T2, 'agent.queue.n', { d: 0 });
@@ -96,9 +97,9 @@ def('contactX', 'contact x', 'R', 'how far the tip pushes the skin', T2, 'surfac
 def('contactVt', 'vt', 'R/s', 'tip slide speed along the skin', T2, 'surface.contact.vt', { d: 1 });
 def('contactVr', 'vr', 'R/s', 'tip speed into the skin', T2, 'surface.contact.vr', { d: 1 });
 PG = 'signals';
-// ---- Session-dynamics signals
-word('signals', 'signals', 'session-dynamics numbers from our call sizes/timings', T23, 'signals = published session-dynamics formulas applied to our own call sizes and timings; no text involved', { kind: 'head' });
-word('OURS', 'OURS', 'marker: published formulas, our own data', T23, 'OURS = computed here from our own call sizes and timings, not his data', { kind: 'note' });
+// ---- session-dynamics signals
+word('signals', 'signals', 'session dynamics signals from our call sizes/timings', T23, 'signals = published session-dynamics formulas applied to our own call sizes and timings; no text involved', { kind: 'head' });
+word('OURS', 'OURS', 'marker: published formulas, our own data', T23, 'OURS = computed here from our own call sizes and timings, not external data', { kind: 'note' });
 def('effort', 'effort', 'calls/win', 'how busy the agent is: calls per window', T23, 'agent.signals.effort', { d: 2, fmt: 'sig' });
 def('focus', 'focus change', 'energy dist x1000', 'focus change: how far the read/write mix moved (energy distance x1000)', T23, 'agent.signals.focus', { d: 2, fmt: 'sig' });
 def('motion', 'motion', '% vs recent', '% change vs recent (log ratio x100)', T23, 'agent.signals.motion', { d: 2, fmt: 'sig' });
@@ -158,6 +159,25 @@ def('tr_ctx', 'context', 'tok', 'tokens the agent holds in context now', T23, nu
 word('trTitle', 'TRACES', 'section: what we monitor on this cogent', T23, 'TRACES = every channel the feed / replay carries, its live value, a 30-sample sparkline and the orb effect it drives', { kind: 'head', lead: 'TRACES' });
 word('trDrives', '-> drives', 'the orb effect this channel controls', T23, '-> drives: the visible effect on the orb (from the code paths in hud.js), or overlay only', { lead: '->' });
 word('trNone', 'not in this trace', 'this trace does not carry the channel', T23, 'not in this trace = the replay / feed has no such field, so the row is empty', { lead: 'not in' });
+PG = 'signals';   // s43: the state rows share the Signals help page (they are driven by those signals)
+// ---- s43 working states (lab11/states.js): every state row names its signal; no signal -> '-'
+const LVL = 'a level from 0 to 1';
+word('stHead', 'STATE', 'section: the working state the orb shows, with its signal', T23, 'STATE = idle drift, tool wait, looping vortex, focus ripple; each row shows the fact that drives it (lab11/states.js)', { kind: 'head', lead: 'STATE' });
+word('stName', 'state', 'busy, idle, waiting on tool, asleep, or - (no events)', T123, 'state = busy (a call in flight), idle (no call: colour drifts to grey, dye settles), waiting on tool (calm inner swirl), asleep (only from a workspace status), - (no events yet)', { src: 'state.name' });
+def('stGap', 'no call for', 's', 'TRUE idle time since the last call ended (trace clock)', T123, 'state.gapS', { d: 0, fmt: 'dur', more: 'no call for = the TRUE idle time from the trace; a replay shortens long idle gaps to 20 s of playback, the drift still advances at the true rate' });
+def('stGapPlay', '(replay compressed to', 's)', 'playback length of this idle gap in the replay', T123, 'state.gapPlayS', { d: 0 });
+def('stDrift', 'drift', null, 'idle drift toward sleep: grey colour, dye settles down', T123, 'state.drift', { d: 2, unitless: LVL, more: 'drift = 1 - exp(-(gap - 3 s) (1 + dwelling) / 60 s), eased; grey up to 72 %, the dye and veins sink to a partial sediment; a faint 7 s breath stays while awake. The full heap needs a sleep status' });
+def('stToolName', 'waiting on tool', null, 'the tool whose result is still pending', T123, 'state.tool.name', { fmt: 'text', unitless: 'a tool name' });
+def('stToolS', 'for', 's', 'seconds since that call ended with no result yet', T123, 'state.tool.s', { d: 0 });
+def('stSwirl', 'inner swirl', null, 'tool-wait level: a calm slow inner swirl', T123, 'state.tool.level', { d: 2, unitless: LVL, more: 'inner swirl = the tool-wait level (ease in 1.2 s, out 0.6 s): a broad differential turn of the veins at 0.3 rad/s; not grey, not settling' });
+def('stLoop', 'looping', null, 'recurrence of the orb\'s own signal tracker', T23, 'state.looping', { d: 2, unitless: LVL, more: 'looping (orb) = the same sessionsig formula, from the orb\'s own 10 s tracker; needs 4 windows with events, else -' });
+def('stVortex', '-> vortex', null, 'tight swirl turning in place, from looping', T23, 'state.vortex', { d: 2, unitless: LVL, lead: '->', more: 'vortex = smoothstep(.35, .85, looping) (1 - drift), eased 3 s; a tight swirl at 1.6 rad/s around the centre that does not progress' });
+def('stDwell', 'dwelling', null, 'staying on one call size (orb tracker)', T23, 'state.dwelling', { d: 2, unitless: LVL });
+def('stSettle', '-> settle x', null, 'how much faster the idle drift settles', T23, 'state.settle', { d: 2, unitless: 'a rate multiplier', lead: '->' });
+def('stFocus', 'focus change', 'x1000', 'focus change of the orb tracker\'s newest window', T23, 'state.focus', { d: 2, fmt: 'sig' });
+def('stRipple', '-> ripple', null, 'one ring running outward on a real focus change', T23, 'state.ripple', { d: 2, unitless: LVL, lead: '->', more: 'ripple = fires when a new window\'s focus change beats the reshuffle noise (p <= .1); amp .35 + focus / 400, decays 1.6 s' });
+word('stSleep', 'sleep heap', 'needs a workspace sleep status; no trace has one', T23, 'sleep heap = the full settled heap is reserved for a real workspace status asleep; local traces carry none, so it cannot show here', { src: 'state.status' });
+word('stForced', 'FORCED', 'debug: the state vector is forced, not measured', T123, 'FORCED = orb.states.force() set the vector by hand (frames, tests); no signal drives it', { src: 'state.forced' });
 export const FIELDS = R, BY = Object.fromEntries(R.map((r) => [r.key, r]));
 export const STATUS_WORDS = ['REPLAY', 'DEMO', 'NC', 'STALE', 'PAUSED'];
 // ---- formatting (the ONE place precision lives)
@@ -172,6 +192,7 @@ export function num(f, v, unit) {
   if (f.fmt === 'sig') return Math.abs(v) < 10 ? v.toFixed(f.d) : String(Math.round(v));
   if (f.fmt === 'vec') return '(' + v.map((x) => (x == null ? '-' : x.toFixed(f.d))).join(', ') + ')';
   if (f.fmt === 'text') return String(v);
+  if (f.fmt === 'dur') { const r = Math.round(v); return r >= 60 ? `${Math.floor(r / 60)} min ${r % 60}` : String(r); }   // s43: 192 -> '3 min 12' (+ unit s)
   return (f.sign && v >= 0 ? '+' : '') + v.toFixed(f.d);
 }
 // fv(key, value, { w: pad width, bare: no label, nounit: no unit (table cell; the header carries it), unit: for '*' rows }) -> "label value unit"

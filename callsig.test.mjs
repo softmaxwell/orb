@@ -1,4 +1,4 @@
-// node --test callsig.test.mjs : audit-final #3: the session-dynamics signals take ONE sample per CALL (not per R/W render phase)
+// node --test lab11/callsig.test.mjs : audit-final #3: the session-dynamics signals take ONE sample per CALL (not per R/W render phase)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

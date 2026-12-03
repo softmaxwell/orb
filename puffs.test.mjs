@@ -1,4 +1,4 @@
-// node puffs.test.mjs : proof-1202 final audit #1: after the 64-puff cap every emission still adds dye (no newborn discarded) and the total mass is conserved through merges. Drives the cc_42 default window (60 s) through the page's emission law (fluid-gpu.js addCall / jadeDecay).
+// node lab11/puffs.test.mjs : proof-1202 final audit #1: after the 64-puff cap every emission still adds dye (no newborn discarded) and the total mass is conserved through merges. Drives the cc_42 default window (60 s) through the page's emission law (fluid-gpu.js addCall / jadeDecay).
 import fs from 'fs'; import { buildPlan } from './replay.js'; import { mergePuff } from './puffs.js';
 let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const calls = JSON.parse(fs.readFileSync(new URL('./traces/cc_42.json', import.meta.url), 'utf8')).calls, { plan } = buildPlan(calls, true, { from: 1595, len: 180 });

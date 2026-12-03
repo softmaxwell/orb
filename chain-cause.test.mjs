@@ -1,4 +1,4 @@
-// node chain-cause.test.mjs : S21 r13 ONE CAUSE. The chain's arms drive the fluid: one axis, one handedness, size-weighted angular velocity, 3D (never a line).
+// node lab11/chain-cause.test.mjs : S21 r13 ONE CAUSE. The chain's arms drive the fluid: one axis, one handedness, size-weighted angular velocity, 3D (never a line).
 import assert from 'assert';
 import { WaveEngine, ARMS } from './waves.js';
 import { chainGeom, tiltOf, transport } from './chain3d.js';

@@ -1,4 +1,4 @@
-// node replay-idle.test.mjs : proof-1202 c2 review 2: replay compresses only genuinely IDLE gaps; busy intervals and true overlaps are exact.
+// node lab11/replay-idle.test.mjs : proof-1202 c2 Codex #2: replay compresses only genuinely IDLE gaps; busy intervals and true overlaps are exact.
 import assert from 'node:assert'; import fs from 'node:fs'; import { buildPlan, GAP_CAP } from './replay.js';
 const near = (a, b, t = 1e-9) => Math.abs(a - b) <= t;
 const spans = (calls) => { const r = []; for (const c of calls) { const t = c.t / 1000, d = Math.max(0.3, (+c.dur_ms || 500) / 1000); r.push([t, t + 0.5], [t + 0.3, t + 0.3 + d]); } return r.sort((a, b) => a[0] - b[0]); };
@@ -12,6 +12,6 @@ for (const name of ['cc_04', 'cc_08']) {
   const T = tr.length ? Math.max(...tr.map((x) => x[1])) - tr[0][0] : 0; assert(near(Math.max(...pl.map((x) => x[1])) , T - idle.savedS, 1e-6), `${name}: the timeline is shorter by exactly the compressed idle time (${idle.savedS.toFixed(1)} s over ${idle.n} gaps)`);
 }
 // busy gap is never compressed: a 396 s call with later starts inside it keeps its exact offsets
-{ const calls = [{ t: 0, dur_ms: 396000, output: 100 }, { t: 100000, dur_ms: 1000, output: 10 }, { t: 300000, dur_ms: 1000, output: 10 }, { t: 900000, dur_ms: 1000, output: 10 }], { plan, idle } = buildPlan(calls, false), R = plan.filter((p) => p.k === 'R').map((p) => p.at);
+{ const calls = [{ t: 0, dur_ms: 396000, prefill: 50, output: 100 }, { t: 100000, dur_ms: 1000, prefill: 50, output: 10 }, { t: 300000, dur_ms: 1000, prefill: 50, output: 10 }, { t: 900000, dur_ms: 1000, prefill: 50, output: 10 }], { plan, idle } = buildPlan(calls, false), R = plan.filter((p) => p.k === 'R').map((p) => p.at);
   assert.deepStrictEqual(R.slice(0, 3).map((x) => Math.round(x)), [0, 100, 300], 'starts inside the long call keep their exact trace offsets'); assert(near(R[3], 396.3 + GAP_CAP, 1e-6) && idle.n === 1, 'only the genuinely idle gap after it is compressed to the cap: ' + R[3]); }
 console.log('ok   replay idle-only compression');

@@ -1,4 +1,4 @@
-// node --test replay-window.test.mjs : the demo window (v2 default cc_42, ?from=1595&len=180): lively, no call over 25 s, reads / writes / tool calls reach the HUD inputs, privacy of the trace file.
+// node --test lab11/replay-window.test.mjs : the demo window (v2 default cc_42, ?from=1595&len=180): lively, no call over 25 s, reads / writes / tool calls reach the HUD inputs, privacy of the trace file.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

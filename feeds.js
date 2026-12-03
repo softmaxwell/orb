@@ -1,4 +1,4 @@
-// feeds.js: the orb on REAL feeds. One panel per source (this session / a hub lane / the Play cogent / labelled demo), each = a WaveEngine (the chain, the surface table) + a dots orb (dots-orb.js) fed ONLY by that source's events.
+// lab11/feeds.js: the orb on REAL feeds. One panel per source (this session / a hub lane / the Play cogent / labelled demo), each = a WaveEngine (the chain, the surface table) + a dots orb (dots-orb.js) fed ONLY by that source's events.
 // Event schema (tools/feed-common.mjs): { id, source, t_start (epoch s), dur_s, kind: read|write, tokens, label } plus ctx { tokens, read_share }. A new event (unseen id) is played when it arrives, with its real duration and size;
 // events that arrive in the same poll keep their relative spacing (gaps > 15 s are compressed). The page is delayed by at most the poll interval: it never invents an event. Demo = the labelled fallback generator.
 import { WaveEngine, axisOf, uOf } from './waves.js';

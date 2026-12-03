@@ -1,4 +1,4 @@
-// node cause-fix.test.mjs : proof-1202 c1 CAUSE lens fixes (replay exactness, axes, ring-down, debugState contract). Pure Node, no browser.
+// node lab11/cause-fix.test.mjs : proof-1202 c1 CAUSE lens fixes (replay exactness, axes, ring-down, debugState contract). Pure Node, no browser.
 import assert from 'assert';
 import fs from 'fs';
 import { WaveEngine, EPI, epiTok, setTruth } from './waves.js';
@@ -20,7 +20,7 @@ const RP = window.__replay;
   const { plan, period } = buildPlan(trace.calls, false); assert(trace.calls.some((c, i) => i && c.t < trace.calls[i - 1].t), 'cc_04 has an out-of-order call');
   for (let i = 1; i < plan.length; i++) assert(plan[i].at >= plan[i - 1].at, 'plan sorted by start');
   const ts = trace.calls.map((c) => c.t / 1000).sort((a, b) => a - b); let at = 0; const R = plan.filter((p) => p.k === 'R'); assert.strictEqual(R.length, trace.calls.length);
-  void at; void ts;   // c2 review 2: the gap rule moved to replay-idle.test.mjs (idle-only compression)
+  void at; void ts;   // c2 Codex #2: the gap rule moved to replay-idle.test.mjs (idle-only compression)
   const end = Math.max(...plan.map((p) => p.at + p.dur)); assert(near(period, end + LOOP_GAP, 1e-9), 'period = last END + LOOP_GAP'); assert(period >= plan[plan.length - 1].at + plan[plan.length - 1].dur + LOOP_GAP - 1e-9); }
 { // 5 / 7 / 10: frame-driven pump at speed 4 over 2 cycles: scheduled onset within 1 frame, dur = plan dur / speed EXACTLY, unique ids, the next cycle starts after the last end + LOOP_GAP
   const E = new WaveEngine(); window.__dash = { E }; const dt = 1 / 60, sp = RP.speed, per = RP.period / sp, pl = RP.plan; assert.strictEqual(sp, 4); let late = 0, n0 = 0; const seen = new Set(), got = [];
@@ -36,7 +36,7 @@ const RP = window.__replay;
 
 // ---- 3: write moves the write axis, read the read axis, default phasor
 { assert.strictEqual(EPI.phasor, 1); const W = mkE(); W.push('W', W.t, 4000, 8); run(W, 4); const R = mkE(); R.push('R', R.t, 4000, 8); run(R, 4);
-  const tw = W.terms(), tr = R.terms(); assert(tw.every((q) => q.dW[0] > 0.1 && q.dR[0] === 0 && q.epi.r === 0), 'W: dW only'); assert(tr.every((q) => q.dR[0] > 0.1 && q.dW[0] === 0 && q.epi.w === 0), 'R: dR only'); }
+  const tw = W.terms(), tr = R.terms(); assert(tw.every((q) => q.dW[0] > 0 && q.dR[0] === 0 && q.epi.r === 0) && tw[tw.length - 1].dW[0] > 0.1, 'W: dW only'); assert(tr.every((q) => q.dR[0] > 0 && q.dW[0] === 0 && q.epi.w === 0) && tr[tr.length - 1].dR[0] > 0.1, 'R: dR only'); }   // S42: the inner arms remember on the log ladder (2 min .. session), so 4 s of one event moves them only a little (> 0); the end arm still moves > .1
 
 // ---- 4: proportionality sweep 100 / 1k / 10k / 20k
 { const toks = [100, 1000, 10000, 20000], grow = (kind, N) => { const E = mkE(); E.push(kind, E.t, N, 8); run(E, 6); const q = E.terms()[2]; return q.epi.r + q.epi.w; };
@@ -56,8 +56,8 @@ const RP = window.__replay;
     const fd = Math.atan2(Math.sin(ang(g1) - a0), Math.cos(ang(g1) - a0)) / dt, r = Math.hypot(g0.tip[0], g0.tip[1], g0.tip[2]); if (r > 0.1 && Math.abs(g0.tipOmega0) > 0.3) { n++; if (Math.abs(fd - g0.tipOmega0) <= 0.1 * Math.abs(fd) + 0.05) ok10++; } }
   assert(n > 20 && ok10 >= 0.9 * n, `tipOmega vs rotation-only finite difference within 10 %: ${ok10}/${n}`); }
 
-// ---- 9: ring-down: the arm scale decays smoothly after the event, no step at removal, longer for a bigger event
-{ const tail = (N) => { const E = mkE(); E.push('W', E.t, N, 2); const m = [], ev = []; let end = null; for (let f = 0; f < 60 * 80; f++) { E.advance(1 / 60); const q = E.terms()[2]; m.push(q.epi ? q.epi.m : 1); ev.push(E.events.length); if (E.t > 2.2 && end == null && m[m.length - 1] < 1 + 2e-4) end = E.t; } return { m, ev, end }; };
+// ---- 9: ring-down: the arm scale decays smoothly after the event, no step at removal, longer for a bigger event (S42: measured on the END arm, the one whose memory is the event's own tail; the inner arms are on the slow ladder rungs, their memory folded into accumulators, so removal cannot step them)
+{ const tail = (N) => { const E = mkE(); E.push('W', E.t, N, 2); const m = [], ev = []; let end = null; for (let f = 0; f < 60 * 80; f++) { E.advance(1 / 60); const T = E.terms(), q = T[T.length - 1]; m.push(q.epi ? q.epi.m : 1); ev.push(E.events.length); if (E.t > 2.2 && end == null && m[m.length - 1] < 1 + 2e-4) end = E.t; } return { m, ev, end }; };
   const a = tail(20000), b = tail(400); let step = 0; for (let i = 1; i < a.m.length; i++) { const s = Math.abs(a.m[i] - a.m[i - 1]); if (a.m[i - 1] > a.m[i - 2 < 0 ? 0 : i - 2] - 1e-12 && a.ev[i - 1] > a.ev[i]) step = Math.max(step, s); }
   let peak = 0, pi = 0; a.m.forEach((v, i) => { if (v > peak) { peak = v; pi = i; } }); for (let i = pi + 130; i < a.m.length; i++) assert(a.m[i] <= a.m[i - 1] + 1e-9, 'scale non-increasing after the event ended (frame ' + i + ')');
   assert(a.ev.indexOf(0) > 0 && step < 3e-4, 'removal step ' + step.toExponential(2) + ' (was 7e-3)'); assert(a.end > b.end + 1, `ring-down tied to energy: 20k ${a.end.toFixed(1)} s vs 400 tok ${b.end.toFixed(1)} s`); }

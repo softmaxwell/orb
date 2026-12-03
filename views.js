@@ -1,4 +1,4 @@
-// views.js: the alt views (spectrum, per-term timeline, step/replay, linked hover, crest leader). Every number is read from the WaveEngine via termview.js.
+// lab11/views.js: the alt views (spectrum, per-term timeline, step/replay, linked hover, crest leader). Every number is read from the WaveEngine via termview.js.
 import { flashAlpha, spectrum, timeline, crestAngle, alive, Stepper, STAGES, stepToNextEvent, termColor, LK, lkSet, lkClear, lkHit, lkOn, termsAt } from './termview.js';
 const BANDS = ['core', 'mantle', 'crust'], SPAN = 30;
 export function createViews(ctx) {

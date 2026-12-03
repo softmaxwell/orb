@@ -1,4 +1,4 @@
-// node --test overlay-fields.test.mjs : proof-1202 c2 DEPTH (structural). Walks the field registry (overlay-fields.js): every number the overlay prints at tiers 1-3 comes from a registry field with a unit (or an explicit "unitless: why") and a gloss;
+// node --test lab11/overlay-fields.test.mjs : proof-1202 c2 DEPTH (structural). Walks the field registry (overlay-fields.js): every number the overlay prints at tiers 1-3 comes from a registry field with a unit (or an explicit "unitless: why") and a gloss;
 // no orphan labels; one name and one precision per field in every tier; help lists every field; tier 3 has rings and surface; causal rows print the driving event (id, tokens, age) and the id is findable in the recent list; tier 1 and help never overlap (computed rects at 3 viewports).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,7 +80,7 @@ test('help: human labels only (no raw registry keys), unit separated from the gl
     assert.equal(c.name, nm, f.key + ' name'); assert.equal(c.gloss, f.gloss.replace(/\s+/g, ' '), f.key + ' gloss cut at ' + chars); if (f.unit) assert.equal(c.unit, f.unit, f.key + ' unit cut'); assert.ok(F.helpLine(f, chars).every((x) => x.length <= Math.max(chars, 44)), f.key + ' row too wide at ' + chars);
     if (f.key !== 'tipR') assert.doesNotMatch(c.name, /^[a-z]+[A-Z]/, 'raw key as label: ' + f.key); }
   const txt = lines(render(2, true)).map((x) => x.t).join('\n'); for (const k of ['causeMag', 'byShare', 'byAge', 'unit vect\n', 'calls/win[a-z]', 'tipOmega', 'lawGM']) assert.doesNotMatch(txt, new RegExp(k)); });
-test('help glosses: omega, GM, NU, w are plain; session-dynamics units are explained, not opaque', () => {
+test('help glosses: omega, GM, NU, w are plain; signal units are explained, not opaque', () => {
   const txt = lines(render(2, true)).map((x) => x.t).join('\n').replace(/\n\s{20,}/g, ' ');
   assert.match(F.BY.swirl.gloss, /omega/); assert.match(txt, /omega/); assert.match(F.BY.lawGM.gloss, /damping/); assert.match(F.BY.lawNU.gloss, /viscous damping/); assert.match(F.BY.lawW.gloss + F.BY.lawW.unit, /rad\/s/);
   assert.match(F.BY.motion.gloss, /% change vs recent \(log ratio x100\)/); assert.match(F.BY.focus.gloss, /energy distance x1000/); for (const k of ['focus', 'motion', 'spread']) assert.doesNotMatch(F.BY[k].unit, /^x\d+( log)?$/, k + ' opaque unit'); });

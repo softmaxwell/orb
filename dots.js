@@ -1,4 +1,4 @@
-// dots.js: the PURE DOTS ENGINE (S21 phase A). One table of dots; every dot comes from a real event.
+// lab11/dots.js: the PURE DOTS ENGINE (S21 phase A). One table of dots; every dot comes from a real event.
 //   owner 0  = a CONTEXT dot: the tokens currently in context (count = tokens / ratio, split read / write); it lives while its token is in context.
 //   owner >0 = an ACTION dot: one read / write action's tokens; born at the action's start (emitted as tokens stream), leaves a short moment after the action ends.
 // Motion = the dots rule (grains.js: gravity toward the nucleus, friend attract, enemy repel, radial contact with the chain's surface table W(dir, kind)) PLUS a slow lift of each dot's direction toward its own

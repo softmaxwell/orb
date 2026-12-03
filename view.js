@@ -1,4 +1,4 @@
-// view.js: the one view transform (orb space -> screen), shared by the sand, the shell hoops and the epicycle chain. Pure.
+// lab11/view.js: the one view transform (orb space -> screen), shared by the sand, the shell hoops and the epicycle chain. Pure.
 export const D2R = Math.PI / 180, CAM = 3.4;
 export function viewMat(tilt, yaw, roll) {   // M = Rz(roll) Rx(tilt) Ry(yaw), degrees
   const a = tilt * D2R, b = yaw * D2R, c = roll * D2R, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);

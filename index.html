@@ -122,19 +122,4 @@ body.ed #glance,body.ed #bar2,body.ed #groups{display:none!important}body.ed #ed
 <div id="vcap"></div>
 </div></details>
 <div id="groups"></div></div><div id="help"></div></div><div id="tip"></div>
-</div><script type="module">import { v2Query } from './v2.js'; { const q = new URLSearchParams(location.search); if (!location.search) q.set('v2', '1'); if (q.get('trace') && !q.get('replay')) { q.set('replay', 'url'); q.set('from', ''); q.set('len', ''); } if (+q.get('v2') && !q.has('test')) history.replaceState(null, '', location.pathname + '?' + v2Query('?' + q.toString()).toString() + location.hash); }   // S32 one-URL demo: ?v2=1 (and the bare page, = ?v2=1) writes the v2 defaults (replay=cc_04, speed=1, overlay closed dbg=0, jade/cogent/liquid) into the address BEFORE dash.js / replay.js / overlay.js read it; test mode (?test=1) is left alone</script><div id="loadbar" style="position:fixed;right:10px;bottom:10px;z-index:50;font:12px sans-serif;color:#aab"><button id="loadsess" title="Replay a trace JSON made with tools/cc_traces.py (sizes, timings and tool names only; nothing is uploaded). You can also drop the file on the page.">Load session...</button><input id="loadfile" type="file" accept=".json,application/json" hidden></div><script type="module">
-const fail = (m) => { const b = document.getElementById('loadsess'); b.textContent = m; setTimeout(() => { b.textContent = 'Load session...'; }, 4000); };
-async function take(file) {
-  try {
-    const tr = JSON.parse(await file.text());
-    if (!tr || !Array.isArray(tr.calls) || !tr.calls.length) return fail('not a trace (no calls[])');
-    sessionStorage.setItem('orb-local-trace', JSON.stringify({ calls: tr.calls, events: tr.events, status: tr.status }));
-    location.search = '?v2=1&replay=local&from=&len=';
-  } catch (e) { fail('could not read that file'); }
-}
-const inp = document.getElementById('loadfile');
-document.getElementById('loadsess').onclick = () => inp.click();
-inp.onchange = () => inp.files[0] && take(inp.files[0]);
-addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; f && take(f); });
-</script><script type="module" src="dash.js"></script><script type="module" src="overlay.js"></script><script type="module" src="replay.js"></script></body></html>
+</div><script type="module">import { v2Query } from './v2.js'; { const q = new URLSearchParams(location.search); if (!location.search) q.set('v2', '1'); if (+q.get('v2') && !q.has('test')) history.replaceState(null, '', location.pathname + '?' + v2Query('?' + q.toString()).toString() + location.hash); }   // S32 one-URL demo: ?v2=1 (and the bare page, = ?v2=1) writes the v2 defaults (replay=cc_04, speed=1, overlay closed dbg=0, jade/cogent/liquid) into the address BEFORE dash.js / replay.js / overlay.js read it; test mode (?test=1) is left alone</script><script type="module" src="dash.js"></script><script type="module" src="overlay.js"></script><script type="module" src="replay.js"></script></body></html>

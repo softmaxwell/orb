@@ -1,4 +1,4 @@
-// dots-orb.js: the ONE-module dots orb (S21 phase A). It replaces the orb team's fluid-sim engine (gl-orb.js: liquid body, light grid, medium veil, token module, carriers, sd tag layer).
+// lab11/dots-orb.js: the ONE-module dots orb (S21 phase A). It replaces the orb team's fluid-sim engine (gl-orb.js: liquid body, light grid, medium veil, token module, carriers, sd tag layer).
 // dots.js owns the dots (a pure table); this file steps it at 40 Hz, uploads the live dots and draws them with ONE POINTS shader through the dashboard's own view matrix, so the overlay (project()) and the dots share one projection.
 // createGLOrb(canvas, opt) keeps the small API dash.js drives: setTraffic / set / reset / step / render / setAxis / setSurface / addCall / stats / dispose.
 import { CAM } from './view.js';

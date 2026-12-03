@@ -1,4 +1,4 @@
-// node minimal.test.mjs : proof-1202 c2 review #7: v2 default presentation with F3 off = the orb + a tiny F3 hint; ?ui=1 restores everything.
+// node lab11/minimal.test.mjs : proof-1202 c2 Codex Glance #7: v2 default presentation with F3 off = the orb + a tiny F3 hint; ?ui=1 restores everything.
 import assert from 'node:assert'; import fs from 'node:fs'; import { minimalUi, applyMinimal, MINIMAL_P, MINIMAL_CSS } from './minimal.js';
 assert.equal(minimalUi('?v2=1'), true); assert.equal(minimalUi('?v2=1&ui=1'), false, '?ui=1 shows the full UI'); assert.equal(minimalUi(''), false, 'a non-v2 page is untouched'); assert.equal(minimalUi('?v2=0'), false); assert.equal(minimalUi('?v2=1&test=1'), false, 'test mode untouched');
 const els = []; const doc = { head: { appendChild: (x) => els.push(x) }, body: { appendChild: (x) => els.push(x) }, createElement: () => ({ style: {} }) };

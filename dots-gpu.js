@@ -1,4 +1,4 @@
-// dots-gpu.js: the GPU dots orb (S21 r8). ONE ORB, ONE MOTION: every token is a dot (1 dot = 1 token up to maxDots, then 1 dot = N tokens), simulated on the GPU (WebGL2 GPGPU: positions and velocities in
+// lab11/dots-gpu.js: the GPU dots orb (S21 r8). ONE ORB, ONE MOTION: every token is a dot (1 dot = 1 token up to maxDots, then 1 dot = N tokens), simulated on the GPU (WebGL2 GPGPU: positions and velocities in
 // RGBA32F textures, ping-pong fragment passes with two render targets, millions of dots; the draw is one POINTS call that reads the position texture by gl_VertexID).
 // MODEL
 //   * Both colours are the same fluid: one force law for every dot. Every real read / write ADDS its tokens as dots at the chain tip (the crust), in its colour; the number of tokens is also the force injected there (a burst of speed in the tip cycles).

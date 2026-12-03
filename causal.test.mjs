@@ -1,4 +1,4 @@
-// node causal.test.mjs : proof-1202 c2 review 5: cause rows use the REAL contributors (epiU response, playing writes) with shares; rows without an exact link are marked heuristic.
+// node lab11/causal.test.mjs : proof-1202 c2 Codex #5: cause rows use the REAL contributors (epiU response, playing writes) with shares; rows without an exact link are marked heuristic.
 import assert from 'node:assert'; import { WaveEngine, setTruth } from './waves.js'; import { assemble } from './debugstate.js';
 setTruth(true); const E = new WaveEngine(); E.p.omegaIdle = 0; E.p.NR = 19432; E.p.NW = 15038; E.p.epi = { gain: 0.17, gr: 2.35, gw: 1, tokp: 1.5, rate: 2, endr: 1, endw: 4, swing: 2.5 };
 const a = E.push('W', E.t, 20000, 8), b = E.push('W', E.t + 0.0, 100, 8), c = E.push('R', E.t, 100, 0.5); for (let i = 0; i < 180; i++) E.advance(1 / 60);

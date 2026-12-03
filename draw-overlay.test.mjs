@@ -1,6 +1,6 @@
-// node draw-overlay.test.mjs : proof-1202 c2 review 1: EXECUTES the page's real drawOverlay / chainGeomNow / fitJoints (extracted verbatim from dash.js) with a stub 2D context and a real WaveEngine.
+// node lab11/draw-overlay.test.mjs : proof-1202 c2 Codex #1: EXECUTES the page's real drawOverlay / chainGeomNow / fitJoints (extracted verbatim from dash.js) with a stub 2D context and a real WaveEngine.
 // An event with epi m > 1.03 (a 20k-token write) drives the end-circle branch; a ReferenceError there (the old `let circE` swallowed by a comment) fails this test.
-import fs from 'node:fs'; import { WaveEngine, setTruth, axisOf } from './waves.js'; import { chainGeom, rimFrame, edgeEllipse } from './chain3d.js'; import { project } from './view.js'; import { REST } from './dots.js'; import { circle3 } from './fourier.js';
+import fs from 'node:fs'; import { WaveEngine, setTruth, axisOf, memLabel } from './waves.js'; import { chainGeom, rimFrame, edgeEllipse } from './chain3d.js'; import { project } from './view.js'; import { REST } from './dots.js'; import { circle3 } from './fourier.js';
 import { ringFront, frontAlpha } from './ringfront.js'; import { LK, lkHit, lkOn, termColor, crestAngle } from './termview.js'; import { viewMat } from './view.js';
 let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const DASH = process.env.DASH_SRC ? fs.readFileSync(process.env.DASH_SRC, 'utf8') : fs.readFileSync(new URL('./dash.js', import.meta.url), 'utf8'), src = DASH.split('\n');   // DASH_SRC: mutation check against another copy of dash.js
@@ -16,7 +16,7 @@ function run(tok) {
   const o = mkCtx(); const P = new Proxy({ epi: true, epiAlpha: 0.8, circles: true, layers: true, curve: true, trace: true, joints: true, nucleus: true, inset: false, reach: 0.79, chainYaw: 23, chainPitch: 66, chainDir: 'forward', readColor: '#3ddfff', writeColor: '#ff3ddf', zoom: 1, bg: '#05070a', tilt: true }, { get: (t, k) => (k in t ? t[k] : 0) });
   const orb = { axis: axisOf(23, 66), scale: 1, epiPush: { cap: 2.2, line: null, arm: {}, norm: false }, edgeAt: () => REST * 0.97, chainOmega: { swirl: 1 }, epiState: () => ({ flat: false, x: 1, ratio: 1.2, tip: null }) };
   const env = { E, P, orb, o, W: 800, H: 600, CAMD: 4, REST, project, chainGeom, rimFrame, edgeEllipse, circle3, ringFront, frontAlpha, LK, lkHit, lkOn, termColor, crestAngle, CHAIN_BASIS: {}, editing: false, drag: null, delCur: null, hoverIdx: -1, selIdx: -1, dragMode: '', lightUI: false, dsCur: 1, epiGeo: null, endCircHint: null, frontInfo: null,
-    PURE_C: false, hex: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), axisOf, drawHoverTip() {}, drawInset() {}, hq: null, BAND: null };
+    PURE_C: false, memLabel, hex: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), axisOf, drawHoverTip() {}, drawInset() {}, hq: null, BAND: null };
   return { E, env, o };
 }
 function exec(tok) {

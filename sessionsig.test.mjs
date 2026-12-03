@@ -1,4 +1,4 @@
-// node --test sessionsig.test.mjs : hand-computed fixtures for the pure signal math (sessionsig.js)
+// node --test lab11/sessionsig.test.mjs : hand-computed fixtures for the pure signal math (sessionsig.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { energy, noiseP, spread, motion, effort, recurrence, spark, rng, eventVec, callToEvent, SignalTracker, DIM } from './sessionsig.js';
@@ -52,7 +52,7 @@ test('tracker: a quiet-then-shifted trace shows focus change, effort counted onc
   assert.ok(T.cur.windows === 6 && T.cur.motion !== null);
   assert.ok(spark([1, 2, 3, 4]).length === 4);
 });
-// proof-1202 c3 review 4: empty windows keep their position (masked), they do not close up into adjacency
+// proof-1202 c3 Codex #4: empty windows keep their position (masked), they do not close up into adjacency
 { const A = new Float64Array([0, 0]), B = new Float64Array([5, 5]);
   const gap = recurrence([A, null, null, null, A, null, null, B, B, A, null, B]), packed = recurrence([A, A, B, B, A, B]);
   assert.ok(gap && packed, 'both have >= 4 valid windows'); assert.ok(gap.looping < packed.looping || gap.looping === 0, `masked gaps do not manufacture diagonals (${gap.looping} vs packed ${packed.looping})`);

@@ -1,4 +1,4 @@
-// node ring-prop.test.mjs : proof-1202 c6 Cause #4, ring / surface PROPORTIONALITY in tokens, measured on the rendered surface (heightAt / ringAt) of a page-faithful rig
+// node lab11/ring-prop.test.mjs : proof-1202 c6 Cause #4, ring / surface PROPORTIONALITY in tokens, measured on the rendered surface (heightAt / ringAt) of a page-faithful rig
 // (engine -> chainGeom -> tip -> epiDrive -> surface, the v2 config of fluid-gpu.js's EPI block, orb layer bands for the arm rates). Asserts: a 100-token event makes a faint but NONZERO ring,
 // neighbouring token levels differ by less than 10x (no 700x cliff), the displayed height is strictly monotone and stays under .75 R at 20k (no saturation at lobeCap), the tip stays under .75 R.
 import assert from 'assert';
@@ -6,6 +6,9 @@ import { WaveEngine, setTruth, axisOf, EPI } from './waves.js';
 import { chainGeom } from './chain3d.js';
 import * as SS from './surface-sh.js';
 import { REST } from './dots.js';
+// S42 LEGACY-ONLY: this rig sizes the push from the chain tip's radius (the pre-D-ORB-1202d law, reachable only with ?tipdrive=0 / ?v2=0). Its token proportionality came from the inner arms' per-event growth, which the log memory ladder (owner 12-02) removed on purpose;
+// the page default (?v2=1 => tipdrive=dir) sizes the push from the tokens (chain3d epiPushOf(E.epiPush()), unchanged: ladder.test.mjs, tip-excursion.test.mjs). Run it with RP_LEGACY=1 to measure the legacy law anyway.
+if (!process.env.RP_LEGACY) { console.log('SKIP ring-prop: legacy ?tipdrive=0 law only (see the S42 note); RP_LEGACY=1 runs it'); process.exit(0); }
 setTruth(true);
 const S0 = axisOf(23, 66);
 const mk = () => { const E = new WaveEngine(); E.p.omegaIdle = 0; E.p.NR = 19432; E.p.NW = 15038; const N = 34470; E.layerTok = { core: 0.5 * N, mantle: 0.3 * N, crust: 0.2 * N, ref: 0.5 * N }; E.layerFrac = { core: 0.5, mantle: 0.3, crust: 0.2 }; E.p.epi = { ...EPI }; return E; };

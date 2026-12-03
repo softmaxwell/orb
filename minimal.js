@@ -1,4 +1,4 @@
-// minimal.js: proof-1202 c2 review #7. With the F3 overlay OFF, the v2 default presentation is MINIMAL: only the orb (and its chain) plus a tiny "F3 details" hint. The control panel, numeric readouts (hud),
+// lab11/minimal.js: proof-1202 c2 Codex Glance #7. With the F3 overlay OFF, the v2 default presentation is MINIMAL: only the orb (and its chain) plus a tiny "F3 details" hint. The control panel, numeric readouts (hud),
 // inset, chart, legend, side diagram and term bars are hidden unless ?ui=1. Pure helpers: dash.js applies them; minimal.test.mjs checks them. (Test mode ?test and non-v2 pages are untouched.)
 export const minimalUi = (search = '') => { const q = new URLSearchParams(search); return !!+q.get('v2') && q.get('ui') !== '1' && !q.has('test'); };
 export const MINIMAL_P = { chart: 0, inset: 0, legend: 0, side: 0, spec: 0, hud: 0, joints: 0 };   // the page's checkbox ids forced off

@@ -1,4 +1,4 @@
-// node editor.test.mjs : the epicycle editor + the read/write split sands (waves.js)
+// node lab11/editor.test.mjs : the epicycle editor + the read/write split sands (waves.js)
 import { WaveEngine, axisOf, frameOf, fieldAt } from './waves.js';
 import { viewMat } from './view.js';
 import { readFileSync } from 'node:fs';

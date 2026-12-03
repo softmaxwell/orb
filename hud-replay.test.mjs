@@ -1,4 +1,4 @@
-// node --test hud-replay.test.mjs : s37 the real page path (replay pump -> WaveEngine -> ledger -> hudModel / tilesFired) on cc_08: reads and tool calls reach the HUD inputs, matching the plan; a long call (148 s) is one long write but still counts as running.
+// node --test lab11/hud-replay.test.mjs : s37 the real page path (replay pump -> WaveEngine -> ledger -> hudModel / tilesFired) on cc_08: reads and tool calls reach the HUD inputs, matching the plan; a long call (148 s) is one long write but still counts as running.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

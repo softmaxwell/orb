@@ -1,4 +1,4 @@
-// editlog.js: pure helpers for the chain editor (no DOM): drag solve + 15 degree snap, undo/redo history, diff against the default chain.
+// lab11/editlog.js: pure helpers for the chain editor (no DOM): drag solve + 15 degree snap, undo/redo history, diff against the default chain.
 // Everything the editor shows is read from E.spec (the engine's own term list); these helpers only decide which numbers go INTO E.spec.
 export const SNAP = 15, RHO_MIN = 0.0005, RHO_MAX = 3;
 const D2R = Math.PI / 180, clampRho = (r) => Math.min(RHO_MAX, Math.max(RHO_MIN, r));

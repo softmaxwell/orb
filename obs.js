@@ -1,4 +1,4 @@
-// obs.js: observability for the orb dashboard. Every number shown is read from the WaveEngine (waves.js) at the moment of the event; nothing is decorative.
+// lab11/obs.js: observability for the orb dashboard. Every number shown is read from the WaveEngine (waves.js) at the moment of the event; nothing is decorative.
 //   1. effectsOf(E, e)   exact per-cycle effect of one action under the truth model (Δamplitude, Δphase)
 //   2. Now panel         current action + scrolling event log (time, action, read/write chip, tokens, cycle hit, effect)
 //   3. flashes           the hit cycle's arms flash blue (read) / red (write) on the epicycle graph, ~1 s, with a label

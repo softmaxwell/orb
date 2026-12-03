@@ -1,6 +1,6 @@
-// node jade.test.mjs : S29 JADE (?jade=1, default with ?sh=1; fluid-gpu.js JADE_VS / JADE_FS). Pure-Node identity tests (no browser): with ?jade=0 the page pipeline is the one before.
+// node lab11/jade.test.mjs : S29 JADE (?jade=1, default with ?sh=1; lab11/fluid-gpu.js JADE_VS / JADE_FS). Pure-Node identity tests (no browser): with ?jade=0 the page pipeline is the one before.
 //   (a) v2Query: v2=1 adds only the three jade keys (jade=1, hue=jade, jadedots=.25); v2=1&jade=0 keeps jade=0; without v2 the query is untouched   (b) fluid-gpu.js: JADE is gated by SHD, !OIT and num('jade', 1); every jade effect (program, draw, dot alpha, accumulators, orb.jade) is behind it and falls back to the old expression
-//   (c) the old skin program, the dots' shaders and the stored draw path are textually unchanged   Also checked by pixels (manual, SwiftShader, 11-30): jade=0 frames equal the frames of HEAD 6e211b62 at idle / 4k read / 20k write (internal note).
+//   (c) the old skin program, the dots' shaders and the stored draw path are textually unchanged   Also checked by pixels (manual, SwiftShader, 11-30): jade=0 frames equal the frames of HEAD 6e211b62 at idle / 4k read / 20k write (workbench/shots/s29-jade).
 import fs from 'fs'; import { v2Query, V2 } from './v2.js';
 let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', m); }, src = fs.readFileSync(new URL('./fluid-gpu.js', import.meta.url), 'utf8'), get = (s) => Object.fromEntries(v2Query(s).entries());
 ok(V2.jade === '1' && V2.hue === 'cogent' && V2.jadedots === '0.06', '(a) the v2 table makes jade the default: jade=1 hue=cogent jadedots=0.06');

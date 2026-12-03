@@ -1,4 +1,4 @@
-// node cause2.test.mjs : proof-1202 c2 CAUSE fixes, each reproducing the auditor's measurement (audit_Cause.md #3 #5 #7 #8). Pure Node, no browser.
+// node lab11/cause2.test.mjs : proof-1202 c2 CAUSE fixes, each reproducing the auditor's measurement (audit_Cause.md #3 #5 #7 #8). Pure Node, no browser.
 //   LAB=<dir/>  runs the same measurements against another tree (e.g. the audit snapshot) to print the BEFORE numbers; OLDORDER=1 emulates the old dash.js frame order (#5).
 import fs from 'fs'; import { fileURLToPath } from 'url';
 const A = process.env.LAB || fileURLToPath(new URL('./', import.meta.url)); const OLD = !!process.env.LAB || !!process.env.OLDORDER;

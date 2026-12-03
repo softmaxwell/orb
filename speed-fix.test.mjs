@@ -1,4 +1,4 @@
-// node speed-fix.test.mjs : proof-1202 c3 review 1 + #5. (1) speed scaling: the final chain tip and every arm angle at speed 4 match speed 1 at the same EVENT-relative time.
+// node lab11/speed-fix.test.mjs : proof-1202 c3 Codex #1 + #5. (1) speed scaling: the final chain tip and every arm angle at speed 4 match speed 1 at the same EVENT-relative time.
 // (2) the actual arm rate (wAct) includes the phasor-angle derivative, checked against finite differences of the measured arm angle. Pure Node.
 import assert from 'assert';
 import { WaveEngine, setTruth, axisOf, EPI } from './waves.js';

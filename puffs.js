@@ -1,4 +1,4 @@
-// puffs.js: the dye puff cap (fluid-gpu.js keeps at most 64 puffs in its uniform arrays). proof-1202 final audit #1: the old mergePuff() ranked puffs by CURRENT amplitude (which includes the fade-in ramp), so a NEWBORN puff (ramp 0) was always the "weakest" and was merged away: after the cap, every new emission lost its dye.
+// lab11/puffs.js: the dye puff cap (fluid-gpu.js keeps at most 64 puffs in its uniform arrays). proof-1202 final audit #1: the old mergePuff() ranked puffs by CURRENT amplitude (which includes the fade-in ramp), so a NEWBORN puff (ramp 0) was always the "weakest" and was merged away: after the cap, every new emission lost its dye.
 // Now: rank by remaining MASS = a x exp(-age / tau) (the target amplitude with the decay, the fade-in ramp NOT counted), never merge or drop a puff younger than its fade-in (RAMP s), and merge the weakest EXISTING puff into its nearest same-kind neighbour; the sum of masses is conserved exactly (both decay with the same tau).
 export const RAMP = 0.3;
 export function mergePuff(pf, now, tau, ramp = RAMP) {

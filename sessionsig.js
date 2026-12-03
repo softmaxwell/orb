@@ -1,5 +1,5 @@
-// sessionsig.js: PURE (no DOM, no network, no text). Published session-dynamics formulas applied to OUR OWN trace series (sizes and timings only).
-// These are OUR signals computed with the same math; they are not the published metrics (those run on reply embeddings of forked prompts, ours on call sizes/timings).
+// lab11/sessionsig.js: PURE (no DOM, no network, no text). published session-dynamics formulas applied to OUR OWN trace series (sizes and timings only).
+// These are OUR signals computed with the same math; they are NOT the published metrics (those run on reply embeddings of forked prompts, ours on call sizes/timings).
 // Formula sources (read, never run): docs/metrics.md (motion, spread, looping, dwelling) and docs/agent-state-metrics.md + compute-state-metrics.py (focus change,
 // reshuffle noise floor, effort = launches counted once each).
 // Event: {id, source, t_start, dur_s, kind: read|write|think, tokens, label}; ctx {tokens, read_share}.
@@ -71,7 +71,7 @@ export function effort(events, seen) {
 // ---- recurrence (Eckmann): R[i][j] = |x_i - x_j| <= eps ; eps = quantile q of the off-diagonal distances (self-calibrated, "category thresholds" are the published ones, ours are relative)
 // looping = share of recurrent points on DIAGONAL lines (len >= 2) ; dwelling = share on VERTICAL lines (len >= 2). Theiler window excludes |i-j| < 2 so adjacent windows are no 'loop' and matched sequences do not overlap.
 export function recurrence(M, q = 0.3, theiler = 2, minLen = 2) {
-  const n = M.length; if (M.filter(Boolean).length < 4) return null;   // proof-1202 c3 review 4: M keeps every window POSITION; a null row (an empty window) is MASKED: never recurrent, never a neighbour, so a quiet gap is not closed up into adjacency
+  const n = M.length; if (M.filter(Boolean).length < 4) return null;   // proof-1202 c3 Codex #4: M keeps every window POSITION; a null row (an empty window) is MASKED: never recurrent, never a neighbour, so a quiet gap is not closed up into adjacency
   const D = [], all = []; for (let i = 0; i < n; i++) { D[i] = []; for (let j = 0; j < n; j++) { D[i][j] = M[i] && M[j] ? dist(M[i], M[j]) : Infinity; if (j > i && M[i] && M[j]) all.push(D[i][j]); } }
   all.sort((a, b) => a - b); const eps = Math.max(all[Math.min(all.length - 1, Math.floor(q * all.length))], 1e-9);
   const R = D.map((r) => r.map((d) => d <= eps)); const ok = (i, j) => i >= 0 && j >= 0 && i < n && j < n && Math.abs(i - j) >= theiler && R[i][j];

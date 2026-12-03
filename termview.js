@@ -1,4 +1,4 @@
-// termview.js: pure helpers behind the alt views (spectrum, per-term timeline, step/replay, crest leader). No DOM. Every number is the engine's.
+// lab11/termview.js: pure helpers behind the alt views (spectrum, per-term timeline, step/replay, crest leader). No DOM. Every number is the engine's.
 //   Amplitude of term j = the amplitude of its ripple arm(): x_j (read, blue) = wr (dR0+amp) cos(phi) - wr dR1 sin(phi);  y_j (write, red) = ww dW0 cos(phi) + ww (amp - dW1) sin(phi).
 //   So read amplitude = wr hypot(dR0+amp, dR1), write amplitude = ww hypot(dW0, amp - dW1)  (dimensionless arm stretch / swing, multiplied by the arm's radius rho on the orb).
 export const TERM_COLORS = ['#ffc446', '#4fd1a5', '#c58bff', '#ff9ad5', '#ff9a3c', '#b6e354', '#5ad0e6', '#e0c9a0', '#9fb0ff', '#f2f2a0'];

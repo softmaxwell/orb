@@ -1,4 +1,4 @@
-// grains.js: the dots.morgaes.is-style grain forces, as ONE pure update function (node-testable; gl-orb.js drives it and uploads the positions to the sand shader).
+// lab11/grains.js: the dots.morgaes.is-style grain forces, as ONE pure update function (node-testable; gl-orb.js drives it and uploads the positions to the sand shader).
 // Truth model: the SHAPE is the chain (the 2-D surface table). These forces only govern how grains fill and ride that shape.
 // One step, per live grain i (all reads use the positions at the start of the step):
 //   p' = gravity * p                                   contraction toward the nucleus (the dots rule factor 0.995)

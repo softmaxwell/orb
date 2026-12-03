@@ -1,4 +1,4 @@
-// node liquid.test.mjs : S30 LIQUID (?liquid=1, default inside ?v2=1; surface-sh.js P.LQ, fluid-gpu.js LIQ). Pure Node, no browser.
+// node lab11/liquid.test.mjs : S30 LIQUID (?liquid=1, default inside ?v2=1; surface-sh.js P.LQ, fluid-gpu.js LIQ). Pure Node, no browser.
 //   (a) the modes: Rayleigh dispersion w_l^2 = 16 l + 7.1 l (l-1)(l+2), so l = 2 rings at 1.50 Hz (T .667 s) and higher l is faster; zeta .13 at l <= 2 rising with l; every mode UNDER-damped (the default law is zeta >= 4)
 //   (b) measured: an l = 2 impulse crosses zero every T/2 = .333 s, decays by exp(-g t) (a tenth after ~3 wobbles); a 20k-token tip hold (x = .6) rings back to a dent (<= -.15 R) with at least 4 sign changes at the tip (the old law: none)
 //   (c) stability: a 20000-token drive with the two-sided plunger requested (the under-damped bank drops it, one-sided + free ring), a tip that jumps direction every step, in and out of the ball, for 60 s: finite, energy bounded, heights inside the readout caps; and a calm surface is exactly still after the ring-down

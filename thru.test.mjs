@@ -1,4 +1,4 @@
-// node thru.test.mjs : proof-1202 c2 review 4: throughput integrates over duration; queue counts events (not particles); vectors validated.
+// node lab11/thru.test.mjs : proof-1202 c2 Codex #4: throughput integrates over duration; queue counts events (not particles); vectors validated.
 import assert from 'node:assert'; import { assemble } from './debugstate.js';
 const orb = (st = {}) => ({ stats: () => ({ t: 10, queued: 7, dots: 5, cap: 9, ...st }) });
 const ev = (kind, ta, dur, tok) => ({ kind, ta, dur, tok });

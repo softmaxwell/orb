@@ -1,4 +1,4 @@
-// fourier.js: DFT + epicycle chain for a closed curve of complex samples z_n = x_n + i y_n, n = 0..M-1 (t = n/M in [0,1)).
+// lab11/fourier.js: DFT + epicycle chain for a closed curve of complex samples z_n = x_n + i y_n, n = 0..M-1 (t = n/M in [0,1)).
 // X_k = (1/M) sum_n z_n e^{-i 2 pi k n / M}, k in (-M/2, M/2]; the curve is z(t) = sum_k X_k e^{i 2 pi k t}. Pure, no DOM.
 export function dft(re, im) {
   const M = re.length, terms = [];

@@ -1,4 +1,4 @@
-// node chain-cal.test.mjs : proof-1202 c2 review 8 (chain part): calibration runs on simulated time; repeated geometry calls at a fixed engine time leave the tip identical.
+// node lab11/chain-cal.test.mjs : proof-1202 c2 Codex #8 (chain part): calibration runs on simulated time; repeated geometry calls at a fixed engine time leave the tip identical.
 import assert from 'node:assert'; import { WaveEngine, setTruth } from './waves.js'; import { chainGeom, CAL_S } from './chain3d.js'; import { REST } from './dots.js';
 setTruth(true); const mk = () => { const E = new WaveEngine(); E.p.omegaIdle = 0; E.p.NR = 19432; E.p.NW = 15038; E.layerTok = { core: 17235, mantle: 10341, crust: 6894, ref: 17235 }; E.layerFrac = { core: 0.5, mantle: 0.3, crust: 0.2 }; E.p.epi = { gain: 0.17, gr: 2.35, gw: 1, tokp: 1.5, rate: 2, endr: 1, endw: 4, swing: 2.5 }; return E; };
 const geo = (E, basis) => chainGeom(E, [0, 0.94, 0.34], basis, { rest: REST, edgeAt: () => REST * 0.97, reach: 0.79, tilt: true, scale: 1, epi: { cap: 2.2, gmax: 4, pole: 1 } });

@@ -1,4 +1,4 @@
-// node v2.test.mjs : pure-Node tests of the ?v2=1 switch (v2.js, S15 11-20) and of the places that must stay in step with it. No browser, no sims.
+// node lab11/v2.test.mjs : pure-Node tests of the ?v2=1 switch (lab11/v2.js, S15 11-20) and of the places that must stay in step with it. No browser, no sims.
 //   (a) without v2 (or v2=0, a valueless v2, v2=true) the query comes back untouched   (b) v2=1 = truth lit sh shcarry shdeep phshort shbig shwave=4 + shrshare .6 + phgains 1,.8,.3,.1   (c) a flag the query sets itself wins whatever its position
 //   (d) the gains belong to the short ladder (phshort=0 leaves them out)   (e) fluid-gpu.js / dash.js read their flags from v2Query and the paddle step carries the per-band gain
 import fs from 'fs';
@@ -22,7 +22,7 @@ ok(same(sorted(get('?v2=1&shrshare=1&phgains=1,1,1,1')), sorted({ v2: '1', ...V2
 ok(V2.epipush === '1' && get('?v2=1').epipush === '1' && get('?v2=1&epipush=0').epipush === '0' && get('?epipush=0&v2=1').epipush === '0' && same(get('?v2=1&epipush=0'), { ...get('?v2=1'), epipush: '0' }), 'S29: v2=1 switches epipush on, v2=1&epipush=0 (either order) is the build before, nothing else changes');
 // (d)
 ok(!('phgains' in get('?v2=1&phshort=0')) && get('?v2=1&phshort=0').phshort === '0' && get('?v2=1&phshort=0&phgains=1,.8,.3,.1').phgains === '1,.8,.3,.1', 'phshort=0: no gain default (the legacy ladder keeps unit gains); an explicit phgains is still taken');
-// (e) the pages and the paddle step (source level: the page itself is checked in a browser by (internal render))
+// (e) the pages and the paddle step (source level: the page itself is checked in a browser by shots/s28-v2/)
 { const f = rd('./fluid-gpu.js'), d = rd('./dash.js'), fe = rd('./feeds.js');
   ok(/import \{ v2Query \} from '\.\/v2\.js'/.test(f) && /const QS = v2Query\(location\.search\)/.test(f) && !/new URLSearchParams\(location\.search\), num/.test(f), 'fluid-gpu.js reads every orb flag from v2Query (index.html and feeds.html both create the orb there)');
   ok(/import \{ v2Query \} from '\.\/v2\.js'/.test(d) && /const TRUTH_Q = v2Query\(\)\.get\('truth'\) === '1'/.test(d) && !/\/\[\?&\]truth=1\//.test(d), 'dash.js decides ?truth=1 (the wave engine idle constants) through v2Query');
@@ -30,3 +30,5 @@ ok(!('phgains' in get('?v2=1&phshort=0')) && get('?v2=1&phshort=0').phshort === 
   ok(/const q2 = new URLSearchParams\(location\.search\); q2\.set\('src', k\); history\.replaceState\(null, '', '\?' \+ q2\)/.test(fe) && !/replaceState\(null, '', '\?src=' \+ k/.test(fe), 'feeds.html: a panel button keeps the other params of the query (v2=1 ...), the panels made after the click read location.search when their orb is built');
   ok(/PHs\.Om\[k\] \+= \(PHc\.gains\[k\] \* s - PHs\.Om\[k\]\) \* \(1 - Math\.exp\(-dt \/ PHc\.tau\[k\]\)\)/.test(f) && /gain: PHc\.gains\.slice\(\)/.test(f) && /\bph: \{[^}]*?tau: \[1\.5, 8, 40, 200\], gains: \[1, 1, 1, 1\],/.test(f) && /PHc\.gains = QS\.has\('phgains'\)/.test(f), 'stepPhys: Om_k += (gain_k s - Om_k)(1 - exp(-dt / tau_k)); GPU.ph.gains default 1,1,1,1 beside the legacy tau; PHc.gains set per orb after the copy; physState().gain'); }
 console.log(bad ? `V2 TESTS FAILED (${bad})` : 'v2 tests ok'); if (bad) process.exit(1);
+// (timeline) the default replay applies only when neither replay= nor trace= is given
+ok(get('?v2=1').replay === 'cc_42' && get('?v2=1&replay=cc_08').replay === 'cc_08' && !('replay' in get('?v2=1&trace=game-75527e70093b')) && get('?v2=1&trace=game-75527e70093b').trace === 'game-75527e70093b', 'v2 default replay only without replay= / trace=');

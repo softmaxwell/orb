@@ -1,4 +1,4 @@
-// node endcircle-basis.test.mjs : proof-1202 c3 review 3: the end circle + its read/write axes use the SAME physical basis (qu, qv) as the inner circles. Pure Node.
+// node lab11/endcircle-basis.test.mjs : proof-1202 c3 Codex #3: the end circle + its read/write axes use the SAME physical basis (qu, qv) as the inner circles. Pure Node.
 import assert from 'assert'; import fs from 'fs';
 import { WaveEngine, setTruth, axisOf, EPI } from './waves.js'; import { chainGeom } from './chain3d.js'; import { REST } from './dots.js';
 const src = fs.readFileSync(new URL('./dash.js', import.meta.url), 'utf8'); assert(!/A1 = rf\.A1/.test(src) && /const A1 = wq\(l\.qu\), A2 = wq\(l\.qv\)/.test(src), 'dash.js: the end circle takes (qu, qv) unconditionally');

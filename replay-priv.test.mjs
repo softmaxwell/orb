@@ -1,4 +1,4 @@
-// node replay-priv.test.mjs : proof-1202 c2 review 9: a trace parse error (which can quote trace text) never reaches the page: fixed messages only.
+// node lab11/replay-priv.test.mjs : proof-1202 c2 Codex #9: a trace parse error (which can quote trace text) never reaches the page: fixed messages only.
 import assert from 'node:assert'; import fs from 'node:fs';
 const SECRET = 'PRIVATE_TRACE_PROMPT', logs = []; const ce = console.error; console.error = (...a) => logs.push(a.map(String).join(' '));
 const load = async (search, fetchImpl, tag) => { const w = { __dash: null }; globalThis.window = w; globalThis.location = { search }; globalThis.fetch = fetchImpl; await import('./replay.js?' + tag); await new Promise((r) => setTimeout(r, 20)); return w; };

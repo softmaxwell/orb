@@ -1,4 +1,4 @@
-// node --test debugstate.test.mjs : the debugState contract (schema), explain(), the shState throttle, feedTracker
+// node --test lab11/debugstate.test.mjs : the debugState contract (schema), explain(), the shState throttle, feedTracker
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assemble, explain, throttleShState, attachDebugState, feedTracker, frameStats } from './debugstate.js';
@@ -53,7 +53,7 @@ test('proof-1202 c2 Depth: tier 1 samples shState too, so the verdict agrees wit
   const o = orb(); o.shState = () => ({ E: 0.02, aspect: 1, nan: 0, moving: true, mx: 0.1, mn: -0.1, am: [0, 1, 0], law: null }); const calm = { t: 100, events: [{ kind: 'W', ta: 5, tok: 10, dur: 1 }] };
   const v1 = assemble({ orb: o, E: calm, tier: 1 }).verdict, v2 = assemble({ orb: o, E: calm, tier: 2 }).verdict; assert.equal(v1, v2); assert.match(v1, /surface still settling/); assert.doesNotMatch(v1, /not supplied/);
 });
-test('proof-1202 c3 review 8: vector tipV -> speed, exact active interval, ringState passthrough, no ring => null', () => {
+test('proof-1202 c3 Codex #8: vector tipV -> speed, exact active interval, ringState passthrough, no ring => null', () => {
   const o = orb(); o.pulses = () => []; o.epiState = () => ({ tipV: [3, 4, 0], x: 0, vt: 1, vr: 0, ratio: 1, flat: true });
   const done = { t: 20, events: [{ kind: 'W', ta: 10, tok: 500, dur: 9.8 }] };   // ended at 19.8: not live at 20
   const s = assemble({ orb: o, E: done, tier: 1 }); assert.equal(s.chain.tipV, 5, 'tipV speed = |v|'); assert.equal(s.events.length, 0, 'an event that ended 0.2 s ago is not active'); assert.doesNotMatch(s.verdict, /MOVING because: W/);

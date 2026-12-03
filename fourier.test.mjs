@@ -1,4 +1,4 @@
-// node fourier.test.mjs : DFT / epicycle reconstruction of a known closed curve
+// node lab11/fourier.test.mjs : DFT / epicycle reconstruction of a known closed curve
 import { dft, sortTerms, sortByFreq, point, chain, lift, circle3 } from './fourier.js';
 import { viewMat, project, PLANES } from './view.js';
 let fails = 0; const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };

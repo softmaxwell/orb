@@ -1,4 +1,4 @@
-// dash.js: orb dashboard v2. The orb is the orb team's REAL GL red/blue token sand (gl-orb.js = their b8ed0a37 engine + a thin driver); there is no stand-in sim.
+// lab11/dash.js: orb dashboard v2. The orb is the orb team's REAL GL red/blue token sand (gl-orb.js = their b8ed0a37 engine + a thin driver); there is no stand-in sim.
 // Rules kept: read = #3ddfff (cyan), write = #ff3ddf (magenta; D-ORB-1118a, was #7f02a2 purple) by default, configurable, same direction; no purple / share-coloured glow, rim or ramp; resident tokens are grains with an immutable colour;
 // purple only by optical mixing of adjacent red and blue grains. If WebGL2 is missing the page says so.
 // v2 truth model (waves.js, README "Truth model"): token ACTIONS (read = x, write = y) -> ONE epicycle chain core -> mantle -> crust. The chain's length in each
@@ -6,7 +6,7 @@
 import { makeGuard, onOrbRestore } from './frameguard.js';
 import { circle3 } from './fourier.js';
 import { viewMat as viewMat_, project, apply } from './view.js';
-import { WaveEngine, axisOf, uOf, frameOf, wOf, fieldAt2, setTruth, EPI } from './waves.js';
+import { WaveEngine, axisOf, uOf, frameOf, wOf, fieldAt2, setTruth, EPI, ladderOf, memLabel } from './waves.js';
 import { ICONS, micro, glyph, section, bandRGB } from './panelviz.js';
 import { createObs } from './obs.js';
 import { CTX_MAX, termColor, LK, lkSet, lkClear, lkHit, lkOn, crestAngle } from './termview.js';
@@ -106,7 +106,7 @@ let pendingChain = null;
 function readHash() { try { const h = decodeURIComponent(location.hash.slice(1)); if (h) { const o = JSON.parse(h); for (const k in o) if (k in DEFS) P[k] = o[k]; if (o.chain) pendingChain = o.chain; } } catch (e) {} }
 function writeHash() { const o = {}; for (const k in P) if (P[k] !== DEFS[k].def) o[k] = P[k]; if (typeof E !== 'undefined' && E.spec) o.chain = { R0: E.R0, t: E.spec.map((q) => [q.band, q.k, q.rho, q.ph, q.wm, q.wr, q.ww, q.amp, q.on ? 1 : 0]) }; history.replaceState(null, '', Object.keys(o).length ? '#' + encodeURIComponent(JSON.stringify(o)) : location.pathname + location.search); }
 readHash(); { const sp = new URLSearchParams(location.search).get('spawn'); if (sp === 'deck' || sp === 'tip') P.spawn = sp; }
-const MINIMAL = minimalUi(location.search), MIN = MINIMAL ? applyMinimal(document, P, () => window.__overlay) : null;   // c2 review #7: v2 default presentation = the orb + a tiny F3 hint unless ?ui=1
+const MINIMAL = minimalUi(location.search), MIN = MINIMAL ? applyMinimal(document, P, () => window.__overlay) : null;   // c2 Codex Glance #7: v2 default presentation = the orb + a tiny F3 hint unless ?ui=1
 const REPLAY_ON = !!new URLSearchParams(location.search).get('replay') && !window.__noReplay; if (REPLAY_ON) P.pattern = 'idle';   // a replay is the ONLY traffic: no synthetic events mixed in
 
 // ---------------- UI (Adobe-style properties panel) ----------------
@@ -162,7 +162,7 @@ document.getElementById('copy').onclick = async () => { const s = JSON.stringify
 // ---------------- the GL orb ----------------
 const stage = document.getElementById('stage'), ov = document.getElementById('ov'), o = ov.getContext('2d'), hudEl = document.getElementById('hud'), noglEl = document.getElementById('nogl');
 const TRUTH_Q = v2Query().get('truth') === '1'; if (TRUTH_Q) setTruth(true);   // ?truth=1 (A', 11-18): see fluid-gpu.js TRUTH
-const E = new WaveEngine(); if (TRUTH_Q) E.p.omegaIdle = 0;
+const E = new WaveEngine(); if (TRUTH_Q) E.p.omegaIdle = 0; { const LQ = ladderOf(location.search); E.setLadder(LQ.tau); E.ladderName = LQ.name; }   // S42: the memory ladder (waves.js LADDERS): work / game by the trace kind, ?ladder=5,30,120,600,3600,session (seconds, end -> core) overrides
 let editing = false, paused = false, hoverIdx = -1, drag = null, delCur = null;
 if (pendingChain) { try { E.importChain({ R0: pendingChain.R0, terms: pendingChain.t.map((a) => ({ layer: a[0], k: a[1], radius: a[2], phaseDeg: a[3], speed: a[4], read: a[5], write: a[6], tone: a[7], on: !!a[8] })) }); editing = true; } catch (e) {} }
 let cv = document.getElementById('cv'), orb = null, glMsg = '', W = 0, H = 0, DPR = 1, CAMD = 4;
@@ -226,7 +226,7 @@ function update(dt) {
   { const tg = BT.space ? 0.12 : BT.target; BT.cur += (tg - BT.cur) * (1 - Math.exp(-4 * dtRaw)); dt *= BT.cur; }   // bullet time: ONE global clock scale (chain, waves, particles and their lifetimes all use it), eased, never snapped
   E.freeze = editing;   // S21 r2: E.pen = the crest chain angle (WaveEngine.crestPen, set in step): the drawn tip is the crest of the sand bulge
   if (orb && orb.epiPush) E.p.epi = epiArm(orb.epiPush.arm);   // ?epipush=1 (S29): the events scale the chain's arms (waves.js EPI)
-  E.extOm = orb && orb.armOmegas ? orb.armOmegas() : null; syncEngine(); const simLive = !paused || stepRun > 0;   // S16f (review 5): paused freezes the WHOLE sim (engine, surface, dots, shader time): orb.step is not called, the frozen snapshot is rendered; the step mode RESULT stage (stepRun) runs both for a moment
+  E.extOm = orb && orb.armOmegas ? orb.armOmegas() : null; syncEngine(); const simLive = !paused || stepRun > 0;   // S16f (Codex 5): paused freezes the WHOLE sim (engine, surface, dots, shader time): orb.step is not called, the frozen snapshot is rendered; the step mode RESULT stage (stepRun) runs both for a moment
   if (!paused) { if (REPLAY_ON && window.__replay) window.__replay.pump(dt); if (!REPLAY_ON) E.traffic(dt, P.pattern, P.readRate, P.writeRate); E.advance(dt); } else if (stepRun > 0) { E.advance(dt); stepRun -= dt; if (stepRun <= 0) cbEnd(); }   // step mode RESULT stage: let the wave run for a moment
   if (orb) { const ax0 = axisOf(P.chainYaw, P.chainPitch); orb.setAxis(ax0); E.layerFrac = orb.layerFrac ? orb.layerFrac() : null; E.layerTok = orb.layerTok ? orb.layerTok() : null; lastGeom = chainGeomNow(ax0); orb.setDriver(lastGeom); }
   const t0 = performance.now(); if (orb && simLive) orb.step(dt); if (orb && simLive && orb.armOmegas && E.extOm) E.syncOm(orb.armOmegas()); simMs = simMs * 0.9 + 0.1 * (performance.now() - t0);
@@ -266,8 +266,8 @@ function render() {
 }
 
 let epiGeo = null;
-const INK = () => (lightUI ? '27,37,48' : '255,255,255'), CYAN = () => (lightUI ? '0,105,125' : '70,225,255'), AMBER = () => (lightUI ? '176,104,0' : '255,196,70');
-const TIPCOL = (PURE_C ? '#ffffff' : 'rgb(255,0,220)'), BAND = { core: INK, mantle: CYAN, crust: AMBER };   // S21 r3: the sand ball's silhouette radius in orb units, measured from rendered pixels (dense edge 0.835 R at the default view; the old 0.95 was the sparse spray tip, so the drawn circles stood 12 % outside the sand)
+const INK = () => (lightUI ? '27,37,48' : '255,255,255'), CYAN = () => (lightUI ? '0,105,125' : '70,225,255'), AMBER = () => (lightUI ? '176,104,0' : '255,196,70'), MIST = () => (lightUI ? '70,80,92' : '200,206,216'), SLATE = () => (lightUI ? '110,118,128' : '150,158,170');   // S42: MIST / SLATE = the neutral band tones (the amber crust fought the cyan / magenta dye)
+const TIPCOL = (PURE_C ? '#ffffff' : 'rgb(255,0,220)'), BAND = { core: INK, mantle: MIST, crust: SLATE };   // S21 r3: the sand ball's silhouette radius in orb units, measured from rendered pixels (dense edge 0.835 R at the default view; the old 0.95 was the sparse spray tip, so the drawn circles stood 12 % outside the sand)
 const CHAIN_BASIS = {};   // the chain frame is parallel-transported along the swirl axis (one frame for the dots' driver and the drawing)
 function chainGeomNow(ax0) { const ep = orb.epiPush; return chainGeom(E, orb.axis || ax0, CHAIN_BASIS, { rest: REST, edgeAt: ep && !ep.norm ? undefined : orb.edgeAt, reach: P.reach || 1, tilt: !editing, scale: orb.scale, ...(ep ? { epi: { cap: ep.cap, gmax: ep.gmax, pole: ep.pole, sat: 1 } } : null) }); }   // S29 epipush: the unscaled chain sets the scale (chain3d.js o.epi), norm = 0 the honest fixed scale
 const meridian = () => { const g = chainGeomNow(axisOf(P.chainYaw, P.chainPitch)); return { A: g.e1, B: g.e2 }; };   // the chain plane: e1, e2 (its normal is the swirl axis)
@@ -275,16 +275,16 @@ const bandEnds = (T) => { let c = 0; const o = {}; for (const q of T) { c += q.r
 // the chain's reach is set every frame so its tip sits on the visible edge of the dot shell (incl. growth and crests): kd = edge radius in the tip's direction / the tip's own length
 let dsCur = 1;
 // no joint may sit farther than 1.0 R from the centre: if an arm zig-zags out past the ball, the whole drawn chain is shrunk (about the nucleus) just enough that every joint is inside
-function fitJoints(G, kd) { const Rw = REST * Math.max(0.3, orb && orb.scale || 1) * (orb && orb.epiPush ? orb.epiPush.cap * 1.01 : 0.97);   // epipush: a scaled chain may stand out of the ball up to the cap (2.2 R)
-   let m = 0; for (const j of G.J) m = Math.max(m, Math.hypot(j.x, j.y, j.z), Math.hypot(j.cx, j.cy, j.cz)); return m * kd > Rw ? Rw / (m * kd) : 1; }
-// proof-1202 c3 review 7b: the chain is drawn at its ACTUAL driver scale (1: the tip that pushes the surface is the tip that is drawn) at every moment, in every state. The old calm shrink (55 % -> 100 % with an instantaneous snap when an event arrived) was a separate animation with a discontinuity; the calm chain now simply has its true (short) arms.
+function fitJoints(G, kd) { const Rw = 0.9 * REST * Math.max(0.3, orb && orb.scale || 1);   // S42 (owner 12-02 "the epicycle circles are way too big. cant they fit within the orb?"): the DRAWN chain is scaled as a whole (about the nucleus, so the tip keeps its direction) until every joint and every circle (|centre| + radius) is inside 0.9 R. Drawing only: the driver (chainGeom, the push's WHERE) is untouched and the push's size comes from the tokens (D-ORB-1202d). The calm chain fits at ~.9 of its driver size; the pole stretch (gmax 4) of a write shrinks it further.
+   let m = 0; for (const j of G.J) m = Math.max(m, Math.hypot(j.cx, j.cy, j.cz) + j.len, Math.hypot(j.x, j.y, j.z)); return m * kd > Rw ? Rw / (m * kd) : 1; }
+// proof-1202 c3 Codex #7b: the chain is drawn at its ACTUAL driver scale (1: the tip that pushes the surface is the tip that is drawn) at every moment, in every state. The old calm shrink (55 % -> 100 % with an instantaneous snap when an event arrived) was a separate animation with a discontinuity; the calm chain now simply has its true (short) arms.
 function drawScale() {
   dsCur = 1; return dsCur;
 }
 let endCircHint = null, frontInfo = null;
 function drawOverlay(cx, cy, Rpx, VM) {
   epiGeo = null; endCircHint = null; frontInfo = null; const A = P.epiAlpha, pr = (p) => project(VM, p, Rpx, cx, cy, CAMD), dep = (z) => 0.3 + 0.7 * Math.max(0, Math.min(1, (z + 1.2) / 2.4));   // parts behind the nucleus are dimmer
-  const CLIPR = (orb && orb.epiPush ? orb.epiPush.cap + 0.6 : 1.1) * REST * Math.max(0.3, orb && orb.scale || 1);   // nothing is drawn farther than 1.1 R from the centre (S21 r14): the overlay stays on the ball
+  const CLIPR = 1.05 * REST * Math.max(0.3, orb && orb.scale || 1);   // S42: the chain overlay is clipped to the orb silhouette plus a 5 % margin (the chain itself fits in 0.9 R, fitJoints)   // nothing is drawn farther than 1.1 R from the centre (S21 r14): the overlay stays on the ball
   const poly = (pts, rgb, a, lw) => {   // 3D polyline through the one projection, front half bright, back half dim
     for (const back of [true, false]) { o.beginPath(); let pen = false;
       for (let k = 0; k < pts.length; k++) { const q = pr(pts[k]), isB = q[2] < 0; if (Math.hypot(pts[k][0], pts[k][1], pts[k][2]) > CLIPR || isB !== back) { pen = false; continue; } pen ? o.lineTo(q[0], q[1]) : o.moveTo(q[0], q[1]); pen = true; }
@@ -331,16 +331,16 @@ function drawOverlay(cx, cy, Rpx, VM) {
     const hot = editing && l.idx === hoverIdx;
     if (P.circles) { const U = wq(l.qu), Vv = wq(l.qv), d3 = [e3[0] - c3[0], e3[1] - c3[1], e3[2] - c3[2]], ra = Math.hypot(...d3), th = Math.atan2(d3[0] * Vv[0] + d3[1] * Vv[1] + d3[2] * Vv[2], d3[0] * U[0] + d3[1] * U[1] + d3[2] * U[2]), arc = [];   // S21 r14: a cycle's circle is only a short faint arc around its own joint (centred on the previous joint, through this joint), clipped to the ball; the arm itself is the solid segment
       for (let k = -8; k <= 8; k++) { const a = th + (k / 8) * 0.55; arc.push([c3[0] + ra * (Math.cos(a) * U[0] + Math.sin(a) * Vv[0]), c3[1] + ra * (Math.cos(a) * U[1] + Math.sin(a) * Vv[1]), c3[2] + ra * (Math.cos(a) * U[2] + Math.sin(a) * Vv[2])]); }
-      poly(arc, rgb, Math.min(1, (hot ? 1.0 : 0.4) * A), hot ? 3.2 : 1.3); }
+      poly(arc, rgb, Math.min(1, (hot ? 1.0 : 0.22) * A), hot ? 3.2 : 1.1); }   // S42: the circles are faint; the arms and joints below stay clear
     if (P.circles && orb.epiPush && i === J.length - 1) {   // S16b epipush: while an event drives the END circle it is drawn WHOLE (the circle the tip rides), FACING THE CAMERA (the arm's own plane is often edge-on and drew a needle), bright, in the colour of the kind that drives it, its stroke growing with its scale (1 px at rest, 4 px at x3); its read axis (along the arm) and write axis (across it) are drawn as faint diameters, the driven one brighter, so 'the write axis scales up' is visible. The calm (unscaled) circle stays the short arc above.
       const qe = T[T.length - 1] && T[T.length - 1].epi;
       if (qe && qe.m > 1.03) { const dd = [e3[0] - c3[0], e3[1] - c3[1], e3[2] - c3[2]], ra2 = Math.hypot(dd[0], dd[1], dd[2]), Rv = VM[0], Uv = VM[1], wAct = qe.w >= qe.r;
         // S16d TIP ON THE RIM: the circle is drawn in a plane that contains the ARM (centre = the joint, radius = the arm, so the drawn tip sits exactly on the drawn rim), turned as far toward the camera as that allows (its normal = the view axis minus its part along the arm: a face-on circle when the arm lies across the view, a thin ellipse as the arm swings toward the camera); only when the arm points at the camera (every plane through it is edge-on) the old camera-facing disc is used, and a thin ellipse gets a faint camera-facing disc beside it that says how big the circle is
-        endCircHint = { c: [c3[0], c3[1], c3[2]], r: ra2 }; const rf = rimFrame(dd, VM[2]), nl = rf.sin, RIM = rf.rim; const A1 = wq(l.qu), A2 = wq(l.qv);   // proof-1202 c3 review 3: the end circle and its component axes ALWAYS use the arm's physical basis (qu, qv), the same as the inner circles (the camera-dependent rimFrame plane is no longer substituted); its true projection has the tip on its rim
+        endCircHint = { c: [c3[0], c3[1], c3[2]], r: ra2 }; const rf = rimFrame(dd, VM[2]), nl = rf.sin, RIM = rf.rim; const A1 = wq(l.qu), A2 = wq(l.qv);   // proof-1202 c3 Codex #3: the end circle and its component axes ALWAYS use the arm's physical basis (qu, qv), the same as the inner circles (the camera-dependent rimFrame plane is no longer substituted); its true projection has the tip on its rim
         const bRead = l.psi + l.beta, at = (a, r2) => [0, 1, 2].map((j2) => c3[j2] + r2 * (Math.cos(a) * A1[j2] + Math.sin(a) * A2[j2])), atB = (a, r2) => [0, 1, 2].map((j2) => c3[j2] + r2 * (Math.cos(a) * Rv[j2] + Math.sin(a) * Uv[j2])), circ = [], circB = [];
         for (let k = 0; k <= 96; k++) { circ.push(at(2 * Math.PI * k / 96, ra2)); circB.push(atB(2 * Math.PI * k / 96, ra2)); }
         const segD = (a_, b_) => { const ex = b_[0] - a_[0], ey = b_[1] - a_[1], l2 = ex * ex + ey * ey, t = l2 > 0 ? Math.max(0, Math.min(1, ((tp[0] - a_[0]) * ex + (tp[1] - a_[1]) * ey) / l2)) : 0; return Math.hypot(a_[0] + t * ex - tp[0], a_[1] + t * ey - tp[1]); }, polyD = (pts) => { let m = 1e9, pp = pr(pts[0]); for (let k = 1; k < pts.length; k++) { const qq = pr(pts[k]); m = Math.min(m, segD(pp, qq)); pp = qq; } return m; };
-        const EDGE = 0.259, EDGE_HI = 0.4, MINOR = 0.5, GHOST = false, edge = nl < EDGE, eb2 = 0;   // S16f (review 4): the enlarged minimum-minor ellipse for an edge-on circle is gone: the true projection is always drawn (a thin ellipse or a bar when the plane is edge-on, the tip on its rim).
+        const EDGE = 0.259, EDGE_HI = 0.4, MINOR = 0.5, GHOST = false, edge = nl < EDGE, eb2 = 0;   // S16f (Codex 4): the enlarged minimum-minor ellipse for an edge-on circle is gone: the true projection is always drawn (a thin ellipse or a bar when the plane is edge-on, the tip on its rim).
         let circE = null;   // eb2: the edge-on blend, 0 above sin .4 (24 deg: a 2.5 : 1 ellipse reads as an ellipse), 1 below sin .259 (15 deg), so the exact thin ellipse hands over to the faint minimum-minor ellipse without a pop (two reviewers still saw a bold 12 x 150 px needle at sin .283)
            // GHOST (S16e): the faint camera-facing disc beside a thin ellipse (S16d) is off: two reviewers called it a second circle that misses the tip ring
            // S16e EDGE-ON: the arm's plane within 15 deg of the view axis (sin < .259: the ellipse the tip rides is a bar): the circle is drawn as a faint ellipse with a minimum minor axis (.5 of the major) in the plane through the centre, major axis across the arm's screen direction, minor axis along it; the true thin rim stays as a quiet line
@@ -349,7 +349,7 @@ function drawOverlay(cx, cy, Rpx, VM) {
         rimInfo = { err: polyD(circ), errBill: polyD(circB), sinG: nl, rim: RIM, r: ra2, edge, soft: +eb2.toFixed(3), ...(circE ? { errEdge: polyD(circE) } : null) };
         const flat = (pts, rgb2, a2, lw2) => { o.beginPath(); pts.forEach((p3, k) => { const q2 = pr(p3); k ? o.lineTo(q2[0], q2[1]) : o.moveTo(q2[0], q2[1]); }); o.strokeStyle = `rgba(${rgb2},${a2.toFixed(3)})`; o.lineWidth = lw2; o.stroke(); o.lineWidth = 1; };   // constant alpha: the front / back dimming of poly() faded the whole circle when its centre sat behind the ball
         if (GHOST && RIM && nl < 0.55 && !edge) flat(circB, wAct ? wcol : rcol, Math.min(1, 0.45 * A), 1.4);   // a thin ellipse: the camera-facing disc of the same radius, faint, says how big the circle is
-        if (circE) flat(circE, wAct ? wcol : rcol, Math.min(1, 0.6 * A * eb2), 1.6); if (RIM || eb2 < 0.98) flat(circ, wAct ? wcol : rcol, Math.min(1, (0.9 - 0.6 * eb2) * A), Math.min(4, 1 + 1.5 * (qe.m - 1)) * (1 - eb2) + 1.1 * eb2);
+        if (circE) flat(circE, wAct ? wcol : rcol, Math.min(1, 0.6 * A * eb2), 1.6); if (RIM || eb2 < 0.98) flat(circ, wAct ? wcol : rcol, Math.min(1, (0.5 - 0.3 * eb2) * A), Math.min(4, 1 + 1.5 * (qe.m - 1)) * (1 - eb2) + 1.1 * eb2);
         flat([at(bRead, -ra2), at(bRead, ra2)], rcol, Math.min(1, (wAct ? 0.4 : 0.9) * A), wAct ? 1.2 : 2); flat([at(bRead + Math.PI / 2, -ra2), at(bRead + Math.PI / 2, ra2)], wcol, Math.min(1, (wAct ? 0.9 : 0.4) * A), wAct ? 2 : 1.2); } }    if (lkHit(l)) { const tc = hex(termColor(l.idx)).join(','); poly(circle3(c3, l.r * kd, wq(l.qu), wq(l.qv), 64), tc, P.circles ? 1 : Math.min(1, 2 * A + 0.1), P.circles ? 5 : 1.4); o.strokeStyle = `rgba(${tc},${P.circles ? 1 : Math.min(1, 2 * A + 0.1)})`; o.lineWidth = P.circles ? 2.5 : 1.2; o.beginPath(); o.moveTo(c[0], c[1]); o.lineTo(e[0], e[1]); o.stroke(); o.lineWidth = 1; }   // linked hover: this term, in its colour
     { const al = Math.max(0.85, Math.min(1, A + 0.15)) * dep(e[2]); o.strokeStyle = `rgba(${rgb},${al})`; o.fillStyle = `rgba(${rgb},${al})`; o.lineCap = 'round'; o.lineWidth = i === 0 ? 3 : 2.6; o.beginPath(); o.moveTo(c[0], c[1]); o.lineTo(e[0], e[1]); o.stroke(); o.lineCap = 'butt'; o.lineWidth = 1; o.beginPath(); o.arc(e[0], e[1], i === 0 ? 3.6 : 3, 0, 6.2832); o.fill(); }   // S21 r2: every arm is always drawn, true length, round-capped with a joint dot so a short (idle: zero) arm is still a readable mark
     { const u0 = Math.cos(l.psi + l.beta), u1 = Math.sin(l.psi + l.beta), bs = l.mx - l.ox, q1 = [l.cx + l.rho * bs * u0, l.cy + l.rho * bs * u1], q2 = [q1[0] + l.rho * l.ox * u0, q1[1] + l.rho * l.ox * u1], q3 = [q2[0] - l.rho * l.oy * u1, q2[1] + l.rho * l.oy * u0], seg = (A0, B0, col) => { const a0 = pr(P3(A0[0], A0[1])), b0 = pr(P3(B0[0], B0[1])); if (Math.hypot(b0[0] - a0[0], b0[1] - a0[1]) < 1.5) return; o.strokeStyle = `rgb(${col})`; o.lineWidth = 6; o.lineCap = 'butt'; o.beginPath(); o.moveTo(a0[0], a0[1]); o.lineTo(b0[0], b0[1]); o.stroke(); o.lineWidth = 1; };
@@ -366,7 +366,8 @@ function drawOverlay(cx, cy, Rpx, VM) {
     o.font = '11px ui-sans-serif,system-ui,sans-serif'; const labX = Math.min(W - 84, cx + Rpx * 1.02 + 16), anc = [];
     const rightmost = (g) => { const pts = circle3(g.c3, g.rr, ax, u1, 72).map(pr); let b = pts[0]; for (const q of pts) if (q[0] > b[0]) b = q; return b; };
     const core = (bandPts.core || [])[0], man = (bandPts.mantle || [])[Math.floor(((bandPts.mantle || []).length - 1) / 2)];
-    if (core) anc.push({ b: 'core', t: `core · epicycle 1 · ω ${E.omegaCore().toFixed(2)} rad/s`, q: rightmost(core) }); if (man) anc.push({ b: 'mantle', t: 'mantle (middle)', q: rightmost(man) }); if (bandPts.crust) anc.push({ b: 'crust', t: 'crust (surface tip)', q: [tp[0] + 6.5, tp[1]] });
+    const mem = (i) => (E.memOf ? memLabel(E.memOf(i, J.length)) : '');   // S42: each label says that circle's memory on the ladder
+    if (core) anc.push({ b: 'core', t: `core · ${mem(0)} memory`, q: rightmost(core) }); if (man) anc.push({ b: 'mantle', t: `mantle · ${mem(man.i)} memory`, q: rightmost(man) }); if (bandPts.crust) anc.push({ b: 'crust', t: `end · ${mem(J.length - 1)} memory`, q: [tp[0] + 6.5, tp[1]] });
     anc.sort((a, b) => a.q[1] - b.q[1]); const y0 = cy - 56;
     anc.forEach((a, i2) => { const lx = labX, ly = y0 + i2 * 26, rgb = BAND[a.b]();
       o.strokeStyle = `rgba(${rgb},0.85)`; o.lineWidth = 1.2; o.beginPath(); o.moveTo(a.q[0], a.q[1]); o.lineTo(lx - 6, ly - 4); o.lineTo(lx - 2, ly - 4); o.stroke(); o.lineWidth = 1; o.fillStyle = `rgb(${rgb})`; o.beginPath(); o.arc(a.q[0], a.q[1], 3, 0, 6.2832); o.fill();

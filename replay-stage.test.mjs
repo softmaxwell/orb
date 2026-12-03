@@ -1,4 +1,4 @@
-// node --test replay-stage.test.mjs : proof-1202 c3 Stage lens: first 30 s of the demo trace, starts at first activity, ?replay=auto choice, signal row units/window, chip text, tier persistence, always-on REPLAY badge. Fake DOM, no browser.
+// node --test lab11/replay-stage.test.mjs : proof-1202 c3 Stage lens: first 30 s of the demo trace, starts at first activity, ?replay=auto choice, signal row units/window, chip text, tier persistence, always-on REPLAY badge. Fake DOM, no browser.
 import assert from 'node:assert/strict'; import fs from 'node:fs';
 class El { constructor(tag) { this.tag = tag; this.children = []; this.style = { setProperty() {} }; this.className = ''; this.title = ''; this.nodeValue = ''; this.parent = null; } appendChild(c) { this.children.push(c); c.parent = this; return c; } append(...cs) { cs.forEach((c) => this.appendChild(c)); } get firstChild() { return this.children[0]; } remove() {} set textContent(v) { this._t = v; } get textContent() { return this._t; } }
 const doc = { head: new El('head'), body: new El('body'), createElement: (t) => new El(t), createTextNode: (v) => { const n = new El('#text'); n.nodeValue = v; return n; }, getElementById: () => null };
@@ -10,7 +10,7 @@ const load = (n) => JSON.parse(fs.readFileSync(new URL(`./traces/${n}.json`, imp
 const f04 = first30(buildPlan(load('cc_04')).plan), f08 = first30(buildPlan(load('cc_08')).plan);
 assert.ok(buildPlan(load('cc_04')).idle.skipped >= 1, 'cc_04 skips its leading lone call');
 assert.ok(f04.n >= 10, 'cc_04 first 30 s events ' + f04.n); assert.ok(f08.n >= 10 && f08.big >= 1, 'cc_08 first 30 s ' + JSON.stringify(f08));
-assert.equal(richer(f04, f08), f04, 'auto: both open with a big write now that cc_04 carries its overlapping 342 s call in (proof-1202 c3 review 9), so the busier opening (more events in 30 s) wins'); assert.equal(AUTO_CANDIDATES[0], 'cc_08');
+assert.equal(richer(f04, f08), f04, 'auto: both open with a big write now that cc_04 carries its overlapping 342 s call in (proof-1202 c3 Codex #9), so the busier opening (more events in 30 s) wins'); assert.equal(AUTO_CANDIDATES[0], 'cc_08');
 assert.equal(buildPlan([{ t: 0, dur_ms: 500 }, { t: 1000, dur_ms: 500 }]).idle.skipped, 0, 'a busy start is not skipped');
 // #6: unit and window in the row label
 assert.equal(F.BY.looping.unit, '0..1'); assert.equal(F.BY.dwelling.unit, '0..1');

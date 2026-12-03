@@ -1,4 +1,4 @@
-// node --test waves-pool.test.mjs : Steady #1 (c4): E.terms() / E.chain() are pooled (ring of 4); the output is bit-identical to the unpooled code over a 60 s replay (hash pinned from the pre-pool waves.js), and a retained result survives the next 3 calls.
+// node --test lab11/waves-pool.test.mjs : Steady #1 (c4): E.terms() / E.chain() are pooled (ring of 4); the output is bit-identical to the unpooled code over a 60 s replay (hash pinned from the pre-pool waves.js), and a retained result survives the next 3 calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
@@ -12,7 +12,7 @@ export function replayHash(W) {
 }
 test('terms/chain output over a 60 s replay is bit-identical to the unpooled engine', () => {
   const got = replayHash(W); if (process.env.PRINT) console.log('HASH', got);
-  assert.equal(got, 'a6153f475f95208f1963350cd379d2e658a2efd61e8fdd25249d393a9b4b2cc4');
+  assert.equal(got, '7aeabf88e82b75a25ca03ed701ae214d678087fef5b14d9c979e15416f4ec0f5');   // S42 repin: the arm law changed (log memory ladder, epiSum); the pooling (termRing / chain ring) is untouched (was a6153f47...)
 });
 test('a retained result is not overwritten by the next 3 calls', () => {
   W.setTruth(true); const E = new W.WaveEngine(); E.advance(0.5); const T = E.terms(), J = E.chain(0.4, T), s = JSON.stringify([T, J]);
