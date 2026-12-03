@@ -10,7 +10,7 @@
 import { toolName, toolNamesOn } from './hud.js';
 import { isGameName, gameUrl, adaptGame } from './game-adapter.js';
 import { ledgerOf } from './debugstate.js';
-import { unpack as ckUnpack, stateHash as ckHash, encode as ckEncode } from './ck-codec.js';
+import { unpack as ckUnpack, stateHash as ckHash, encode as ckEncode } from './ck-codec.js'; import { lzDecode, isLz } from './ck-lz.js';
 import { createPlayer, hardResetEngine, ffWindow, FF_DEFAULT_MS, FF_DT, createCheckpoints, pageSnapshot, pageRestore, planSeek, chunkSteps, playbackSteps, pickCkIdx } from './timeline-ff.js';   // ?sync=1: the true-state fast-forward and the engine-time clock (timeline-ff.js, pure + tested)
 const NAMES = toolNamesOn(typeof location !== 'undefined' ? location.search : '');   // s27: real WHITELISTED generic tool names by default; ?toolnames=0 = anonymous classes c0..c7
 export const FAKE_EPOCH = Date.UTC(2026, 0, 5, 10, 0, 0) / 1000, GAP_CAP = 20, LOOP_GAP = 6;
@@ -91,10 +91,17 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
   const loadPreIndex = () => fetch(ckBase() + '.ck.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.v === 1 && j.done && j.cks && j.cks.length) PREIX = j; }).catch(() => {});
   async function preFetch(t) {   // -> { ckT, snap } for the saved state a seek to t starts from, or null
     if (!PREIX) return null; const k = pickCkIdx(PREIX.cks, t); if (k < 0) return null; const si = Math.floor(k / PREIX.shardN); let sh = shardC.get(si);
-    if (!sh) { const sp = PREIX.shards[si]; if (!sp) return null; sh = fetch(new URL(sp.f, ckBase()).href).then((r) => { if (!r.ok) throw new Error('shard'); return r.arrayBuffer(); }).then((ab) => new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((ab) => ckUnpack(new Uint8Array(ab)));
+    if (!sh) { const sp = PREIX.shards[si]; if (!sp) return null; sh = fetch(new URL(sp.f, ckBase()).href).then((r) => { if (!r.ok) throw new Error('shard'); return r.arrayBuffer(); }).then((ab) => new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((ab) => { const u = new Uint8Array(ab); return ckUnpack(isLz(u) ? lzDecode(u) : u); });
       shardC.set(si, sh); for (const key of [...shardC.keys()]) if (shardC.size > 3 && key !== si) { shardC.delete(key); break; } sh.catch(() => shardC.delete(si)); }
     const list = await sh; return { ckT: PREIX.cks[k], snap: list[k - si * PREIX.shardN].get() };
   }
+  // A seek only needs the CPU half of the orb (every number that is state: the GPU dots never feed back into it, the Node mock proves it): while the fixed steps run, every WebGL method is shadowed by a no-op on the context
+  // instance (the prototype is untouched; delete restores it), so a step costs what it costs in Node (~5 ms with a moving skin, ~0.4 ms at rest) instead of a GPU pass, and the last step of the seek runs with the real GL so the frame on
+  // screen is baked from the final state. The dots' own positions are not restorable anyway (re-laid at rest, see fluid-gpu.js restoreSnapshot).
+  let glCtx = null;
+  const glMute = (on) => { try { if (!glCtx) { const cv = document.getElementById('cv'); glCtx = cv && cv.getContext ? cv.getContext('webgl2') : null; } if (!glCtx) return false;
+    if (on) { if (glCtx.__muted) return true; const P = WebGL2RenderingContext.prototype, ks = []; for (const k of Object.getOwnPropertyNames(P)) { const dsc = Object.getOwnPropertyDescriptor(P, k); if (k !== 'constructor' && k !== 'getError' && k !== 'isContextLost' && dsc && typeof dsc.value === 'function') ks.push(k); } for (const k of ks) glCtx[k] = () => undefined; glCtx.__muted = ks; }
+    else if (glCtx.__muted) { for (const k of glCtx.__muted) delete glCtx[k]; glCtx.__muted = null; } return true; } catch (e) { return false; } };
   async function goTo(t, play) {
     const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return; playing = play;
     if (ff && ff.to === t) return;   // the same seek again: let the running fast-forward finish (it ends frozen or playing, as `playing` says)
@@ -112,7 +119,12 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
     if (how === 'continue') built = { ...built, how: 'continue' };
     const rec = can && built.exact && !pre; clean = true;
     ff.steps = Math.max(1, SP.stepsTo(t)); ff.warm = built.warm; ff.exact = built.exact; dashPause(false);
-    while (tok === ffTok) { const n = SP.stepsTo(t); if (n <= 0) break; const k = Math.max(1, chunkSteps(SP, ck, t, Math.max(1, Math.min(90, Math.floor(60 / Math.max(0.2, msStep)))), rec)), a = performance.now(); if (d.orb) d.advance(k); else for (let j = 0; j < k; j++) { SP.pump(1 / 60, 1, d.E.t); d.E.advance(1 / 60); } msStep = msStep * 0.7 + (performance.now() - a) / k * 0.3; ff.done += k; if (rec && ck.due(SP.t)) ck.add(SP.t, pageSnapshot(hh())); report(false); await nextTask(); }
+    let msSeek = 2;   // ms per muted step (measured below): the chunk size keeps one chunk near 60 ms so the page stays responsive and the status updates
+    const anyMute = glMute(true); glMute(false);
+    while (tok === ffTok) { const n = SP.stepsTo(t); if (n <= 0) break; const k = Math.max(1, chunkSteps(SP, ck, t, Math.max(1, Math.min(90, Math.floor(60 / Math.max(0.2, msSeek)))), rec)), a = performance.now(), fin = k >= n;
+      if (d.orb) { if (anyMute && k > (fin ? 1 : 0)) { glMute(true); d.advance(fin ? k - 1 : k); glMute(false); if (fin) d.advance(1); } else d.advance(k); } else for (let j = 0; j < k; j++) { SP.pump(1 / 60, 1, d.E.t); d.E.advance(1 / 60); }
+      msSeek = msSeek * 0.7 + (performance.now() - a) / k * 0.3; ff.done += k; if (rec && ck.due(SP.t)) ck.add(SP.t, pageSnapshot(hh())); report(false); await nextTask(); }
+    glMute(false);
     if (tok !== ffTok) return;
     ff = null; ffOn = false; pb.acc = 0; pb.rate = null; pb.last = performance.now(); report(false);
   }

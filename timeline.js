@@ -5,7 +5,7 @@
 // Orb: the embedded replay (index.html?v2=1&replay=<id>&sync=1) runs on the trace clock 1:1 (no idle compression) and is steered by postMessage {type:'orb-sync'};
 //   it answers {type:'orb-clock', t (the ENGINE's simulated time), wall (when it was read), playing, settling} every 100 ms. "orb synced" is green only when the AGE-COMPENSATED clock is within tolerance, not settling, same play state
 //   (timeline-ff.js syncVerdict). A seek rebuilds the state by fast-forward (replay.js); pause freezes it; the playhead waits for an orb that cannot keep up. Nothing here sends data off the machine.
-import * as C from './timeline-core.js'; import * as F from './timeline-ff.js';
+import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js';
 const { ORB, fmt, fmtDur, kfmt, human } = C;
 const $ = (id) => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), mini = $('mini'), mx = mini.getContext('2d');
 const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#8d97ab', grid: '#1a2030', text: '#d5dbe7', err: '#ff5c5c', bg: '#0a0c12', row: '#0e1219', trans: '#e8edf7' };
@@ -19,6 +19,7 @@ const TOOL = { Bash: '#f59e0b', Read: '#3d9dff', Grep: '#5cc8ff', Glob: '#5cc8ff
 const KIND = { movement: '#64748b', mining: '#eab308', building: '#fb923c', crafting: '#f59e0b', combat: '#ef4444', chat: '#c084fc', think: '#ffffff' };
 const MOMC = { burst: '#3ddfff', thrash: '#ff6b4a', stuck: '#fb923c', errors: '#ff5c5c', idle: '#8d97ab' };
 const LABW = 150, PADR = 10, MINIH = 46;
+const VID = createVideo();
 let IX = null, E = null, S = null, ROWS = [], view = { a: 0, b: 1 }, play = { on: false, speed: 1, t: 0, last: 0 }, hover = null, W = 800, H = 600, dpr = 1;
 let MS = [], EVS = [], DEF = null, sel = null, pins = { A: null, B: null, snapA: null, snapB: null }, tab = 'now', names = [], orbClk = null, restoring = false, pauseAdopt = false, lastSeekMs = 0;
 const nowAbs = () => performance.timeOrigin + performance.now();
@@ -64,6 +65,7 @@ async function load(id, h = null) {
     if (h.t != null) play.t = Math.max(S.lo, Math.min(S.hi, h.t)); pins.A = h.A; pins.B = h.B; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); }
   $('scrub').max = F.scrubMax(S.hi - S.lo);
   pinsPending = pins.A != null || pins.B != null; restoring = false;
+  VID.attach(S);   // gameplay video beside the orb (timeline-video.js), sessions with a `video` in their bundle only
   layout(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
 }
 
@@ -429,7 +431,7 @@ window.addEventListener('keydown', (e) => {
   if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
   if (act) { e.preventDefault(); act(); } });
 function tick(now) { if (play.on && S) { const hold = orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000;   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
-    if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; requestAnimationFrame(tick); }
+    if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; if (S) VID.follow({ t: play.t, on: play.on, speed: play.speed }); requestAnimationFrame(tick); }
 setInterval(setSync, 500);
 // ---------- deep links ----------
 let hashT = 0;
@@ -451,4 +453,4 @@ new ResizeObserver(() => { orbSize(); if (S) { layout(); draw(); } }).observe(do
   $('pick').onchange = () => { $('pick').blur(); if (play.on) toggle(); load($('pick').value); hashSoon(); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
   await load($('pick').value, h); requestAnimationFrame(tick);
 })();
-window.__tl = { seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time
+window.__tl = { vid: VID.el, seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time
