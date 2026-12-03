@@ -287,8 +287,8 @@ void main(){
     vec3 wp = vec3(vn(mid * 0.9 + uVW[0]), vn(mid * 0.9 + vec3(7.0, 1.0, 3.0) + uVW[1]), vn(mid * 0.9 + vec3(2.0, 9.0, 8.0) + uVW[2])) - 0.5;   // proof-1202 c3 (Cause #7a): no clock: the warp phases are the INTEGRAL of the surface's potential flow at three fixed directions (uVW, advected from physics only), so a still body has still veins
     q = (mid + 0.7 * wp) * 1.7 + vec3(vH * 6.0) + vX * uXk - uFlow * 1.7; }
   float fa = fbm(q), fb = fbm(q * 1.3 + vec3(5.2, 1.7, 9.2) + 2.0 * fa), vein = pow(1.0 - abs(2.0 * fb - 1.0), 5.0);
-  if (ST && uSt.y + uSt.z > 0.0) {   // s43 tool wait (calm broad inner swirl) + looping vortex (tight, turns in place): a differential rotation about the view axis, two flow-map layers cross-faded (period 3 s) so the veins never wind up
-    vec3 ax = transpose(uM) * vec3(0.0, 0.0, 1.0); float rr = length(mid - ax * dot(mid, ax)), om = uSt3.z * uSt.y * (1.0 - smoothstep(0.15, 0.95, rr)) + uSt3.w * uSt.z * exp(-rr * rr / 0.06);
+  if (ST && uSt.y + uSt.z > 0.0) {   // s43 tool wait (calm broad inner swirl) + looping recirculation (a small slow closed eddy of the veins / dye: the same path again and again, no added light): a differential rotation about the view axis, two flow-map layers cross-faded (period 3 s) so the veins never wind up
+    vec3 ax = transpose(uM) * vec3(0.0, 0.0, 1.0); float rr = length(mid - ax * dot(mid, ax)), om = uSt3.z * uSt.y * (1.0 - smoothstep(0.15, 0.95, rr)) + uSt3.w * uSt.z * exp(-rr * rr / 0.16);
     float fA = fract(uSt2.z / 3.0), fB = fract(uSt2.z / 3.0 + 0.5), wA = 1.0 - abs(1.0 - 2.0 * fA); vec3 qA = qOf(rotAx(mid, ax, -om * 3.0 * fA)), qB = qOf(rotAx(mid, ax, -om * 3.0 * fB));
     float faA = fbm(qA), fbA = fbm(qA * 1.3 + vec3(5.2, 1.7, 9.2) + 2.0 * faA), faB = fbm(qB), fbB = fbm(qB * 1.3 + vec3(5.2, 1.7, 9.2) + 2.0 * faB);
     fa = mix(faB, faA, wA); fb = mix(fbB, fbA, wA); vein = pow(1.0 - abs(2.0 * fb - 1.0), 5.0) * 1.0; }
@@ -337,12 +337,7 @@ void main(){
       if (uSt.y > 0.0) {   // TOOL WAIT: two broad banded spiral arms (jade-bright / deep-teal bands), turning slowly about the core: calm, saturated, not grey
         float ph = 2.0 * (th - uSt3.z * ck) - 7.0 * mrr, band = 0.5 + 0.5 * cos(ph), msk = (1.0 - smoothstep(0.62, 1.0, mrr)) * smoothstep(0.0, 0.12, mrr) * uSt.y;
         col *= 1.0 + msk * 0.6 * (band - 0.5) * 2.0; col = mix(col, col + vec3(0.04, 0.34, 0.28) * band, 0.6 * msk * band * band); }
-      if (uSt.z > 0.0) {   // LOOPING: a drain-like funnel: tight arms wound into a dark hole, and two bright beads on ONE closed orbit (ring r .3) that re-trace the same path, each with a comet tail behind it
-        float V = uSt.z, om = uSt3.w * ck, ph = 3.0 * (th - om) + 11.0 * mrr + 2.0 * ck, arm = 0.5 + 0.5 * cos(ph), fm = (1.0 - smoothstep(0.7, 1.0, mrr)) * V;
-        col *= 1.0 - fm * (0.85 * exp(-mrr * mrr / 0.03) + 0.6 * (1.0 - arm) * smoothstep(0.1, 0.4, mrr));
-        col += vec3(0.25, 0.9, 0.8) * fm * 0.5 * pow(arm, 2.0) * smoothstep(0.08, 0.3, mrr);
-        float ring = exp(-pow((mrr - 0.3) / 0.05, 2.0)); col += vec3(0.35, 1.0, 0.9) * V * 0.3 * ring;
-        for (int bi = 0; bi < 2; bi++) { float d = mod(th - om - 3.14159 * float(bi) + 3.14159, 6.28318) - 3.14159, hd = exp(-d * d / 0.05), tl = d < 0.0 ? exp(d * 2.2) : 0.0; col += vec3(0.7, 1.0, 0.95) * V * ring * (2.0 * hd + 1.1 * tl); } } }
+    }
     if (uSt2.y > 0.0) { float yc = mix(0.9, -1.0, clamp(uSt2.y, 0.0, 1.0)); col += uSt2.y * 0.3 * exp(-pow((ys - yc) / 0.35, 2.0)) * vec3(0.30, 0.97, 0.88); }
     if (uSt.w > 0.0) { float r2 = 0.12 + 0.95 * (1.0 - exp(-uSt2.x / 1.2)); col += uSt.w * 0.22 * exp(-pow((rs - r2) / 0.07, 2.0)) * vec3(0.55, 1.0, 0.92); } }
   col *= mix(1.0, clamp(vl, 0.7, 1.15), 0.6 * dm);   // s46: the dye sits in the lit volume too, but kept readable on the shadow side

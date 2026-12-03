@@ -32,16 +32,32 @@ test('rows name the signal: idle gap + drift, tool name + seconds, busy', () => 
   assert.match(r[0], /^state: idle \(no call for 42 s\) · drift 0\.\d\d$/); assert.match(r[1], /^looping – /); assert.equal(r[2], 'dwelling –'); assert.equal(r[3], 'focus change –'); assert.match(r[4], /no workspace status/);
   const s = stateOf(M2.info()); assert.equal(s.name, 'idle'); assert.equal(Math.round(s.gapS), 42); assert.equal(s.vortex, null); assert.equal(s.ripple, null); assert.equal(s.tool.name, null);
 });
-test('a looping fixture gives a vortex (real SignalTracker, published formula); a varied one gives less', () => {
-  const mk = (mode) => { const T = new SignalTracker({ winS: 10 }); let id = 0;
-    for (let w = 0; w < 14; w++) for (let j = 0; j < 4; j++) { const t = w * 10 + j * 2.4 + 0.2, big = mode === 'loop' ? (j % 2 ? 6000 : 300) : 100 * Math.pow(1.9, (w * 4 + j) % 13); T.add([{ id: 'x' + id++, source: 'trace', t_start: t, dur_s: 1.5, kind: j % 2 ? 'write' : 'read', tokens: big, prefill: j % 2 ? 0 : big, output: j % 2 ? big : 0, tools: j % 2 ? [{ id: 'i' + id, name: 'Bash' }] : [] }], { read_share: 0.5 }); }
-    T.update(145); return T.cur; };
-  const L = mk('loop'), V = mk('vary'); assert.ok(L.looping > 0.9 && L.valid >= 4, 'fixture loops: ' + L.looping);
-  const busy = [{ kind: 'W', ta: 0, dur: 1000, tok: 1 }];   // working the whole time (looping is a working-state signal)
-  const a = run(busy, 0, 20, () => L).out.pop(), b = run(busy, 0, 20, () => V).out.pop();
-  assert.ok(a.v.vortex > 0.95, 'vortex from looping ' + a.v.vortex); assert.ok(b.v.vortex < a.v.vortex * 0.5, `varied session: smaller vortex ${b.v.vortex}`);
-  const M = run(busy, 0, 20, () => L).M; assert.match(stateRows(M.info())[1], /^looping 0\.98 → vortex (0\.9\d|1\.00)$/);
-  const idle = run([{ kind: 'W', ta: 0, dur: 1, tok: 1 }], 0, 200, () => L).out.pop(); assert.ok(idle.v.vortex < 0.1, 'idle drift wins over the vortex: ' + idle.v.vortex);
+// a feed through the REAL driver (stub engine, real SignalTracker): per 10 s window 4 calls; 'loop' = the same small read / big Bash write forever, 'vary' = ordinary work (sizes / tools / rhythm change)
+const feed = (mode, secs = 240) => { const evs = []; const E = { t: 0, events: evs, push(k, ta, tok, dur) { const e = { kind: k, ta, tok, dur }; evs.push(e); return e; } }; ledgerOf(E);
+  const D = createStateDriver({ ledgerOf, feedTracker, SignalTracker }, { source: () => E }); let id = 0, next = 0, mx = 0, atSec = {}, share0 = 0, n = 0;
+  const TOOLS = ['Read', 'Edit', 'Bash', 'Grep', 'Write', 'Glob'];
+  for (E.t = 0; E.t <= secs; E.t += 0.25) {
+    while (next * 2.5 + 0.2 <= E.t) { const w = Math.floor((next * 2.5 + 0.2) / 10), j = next % 4, loop = mode === 'loop', k = j % 2 ? 'W' : 'R', sz = loop ? (j % 2 ? 6000 : 300) : Math.round(80 * Math.pow(1.7, (w * 7 + j * 3 + (w % 3) * 5) % 11)), tool = loop ? 'Bash' : TOOLS[(w * 5 + j * 2 + (w >> 1)) % 6];
+      const e = E.push(k, next * 2.5 + 0.2, sz, 1.5 + (loop ? 0 : (w % 4) * 0.7)); e.agent = { turnKind: j % 2 ? 'tool' : 'read', tools: j % 2 ? [{ id: 'i' + id++, name: tool }] : [] }; next++; }
+    D.tick(); const v = D.vec().vortex; mx = Math.max(mx, v); n++; if (v > 0) share0++; if (E.t % 60 === 0) atSec[E.t] = v; }
+  return { mx, share0: share0 / n, atSec, D }; };
+test('looping: the same actions repeating give a vortex (real SignalTracker + driver); ordinary work never does', () => {
+  const L = feed('loop'), V = feed('vary');
+  assert.ok(L.atSec[60] === 0, 'not within the first 60 s (needs windows that hold): ' + L.atSec[60]); assert.ok(L.atSec[240] > 0.9, 'a real repeating loop reaches full level: ' + L.atSec[240]); assert.ok(L.share0 < 0.8, 'it has to build up');
+  assert.equal(V.mx, 0, 'ordinary varied work: no vortex at any time'); assert.equal(V.share0, 0);
+  const row = stateRows(L.D.info())[1]; assert.match(row, /^looping (0\.9\d|1\.00) → vortex (0\.9\d|1\.00)$/);
+});
+test('looping trigger is above CHANCE and must hold: a single high reading, a reading from < 8 windows, or a chance-level reading drives nothing', () => {
+  const busy = [{ kind: 'W', ta: 0, dur: 1000, tok: 1 }]; const mk = (seq, valid = 12) => { let i = 0; return (t) => { const w = Math.min(seq.length, 1 + Math.floor(t / 10)); return { looping: seq[w - 1], dwelling: 0, valid, windows: w }; }; };
+  const end = (sig) => run(busy, 0, 120, sig, 0.1).out.pop().v.vortex;
+  assert.equal(end(mk([0.1, 0.2, 0.3, 0.4, 0.5, 0.4, 0.3, 0.9, 0.2, 0.3, 0.2, 0.9])), 0, 'one spike at the end is not a loop'); assert.equal(end(mk(Array(12).fill(0.7))), 0, '.7 is what a random feed reads: chance, not a loop'); assert.equal(end(mk(Array(12).fill(0.98), 6)), 0, 'only 6 windows with events: too few');
+  assert.ok(end(mk([0.2, 0.3, 0.9, 0.95, 1, 0.98, 1, 0.97, 1, 1, 1, 1])) > 0.9, 'four held high windows: a loop'); assert.ok(end(mk([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.8, 0.85, 0.82, 0.8])) < 0.35, 'a held .8 is a weak loop: a faint level, never full');
+  const idle = run([{ kind: 'W', ta: 0, dur: 1, tok: 1 }], 0, 200, mk(Array(12).fill(1)), 0.1).out.pop(); assert.ok(idle.v.vortex < 0.1, 'idle drift wins over the vortex: ' + idle.v.vortex);
+});
+test('looping draws NO light: the shader has no beads, comet tails, rings or hole for it; it lives in the body flow map only', () => {
+  const src = fs.readFileSync(new URL('./fluid-gpu.js', import.meta.url), 'utf8');
+  assert.ok(!/two bright beads|comet tail|LOOPING: a drain/.test(src), 'the old bright-bead funnel is gone'); const sh = src.slice(src.indexOf('s47 READABLE swirl structure'), src.indexOf('s47 READABLE swirl structure') + 2500);
+  assert.ok(!/uSt\.z/.test(sh), 'the colour pass (lighting / additive) never reads the looping level'); assert.match(src, /uSt3\.w \* uSt\.z \* exp\(/, 'the recirculation is in the veins flow map');
 });
 test('no state without its signal', () => {
   const none = run([], 0, 600).out.pop(); assert.equal(none.name, 'none'); assert.deepEqual([none.v.idle_drift, none.v.tool_wait, none.v.vortex, none.v.sleep, none.v.transition.pulse], [0, 0, 0, 0, 0]); assert.equal(stateRows(new StateMachine().info())[0], 'state: – (no events yet)');

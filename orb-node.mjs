@@ -21,9 +21,9 @@ export async function makeRig(calls, search = null, name = null) {
   if (V.v2Query(search).get('truth') === '1') W.setTruth(true);   // dash.js: ?truth=1 (the page's v2 default)
   const E = new W.WaveEngine(); if (V.v2Query(search).get('truth') === '1') E.p.omegaIdle = 0; E.setLadder(W.ladderOf(search).tau); E.histFreeze = true; E.evSpeed = 1; const basis = {};
   const { ledgerOf } = await import('./debugstate.js'); ledgerOf(E);   // the page's engine has its debug ledger from the start (a precomputed checkpoint restored into a fresh rig must find it)
-  globalThis.__dash = { E, get basis() { return basis; } };
   const trafficOf = () => ({ pattern: P.pattern, readRate: Math.min(400, P.readRate / 12.5), writeRate: Math.min(400, P.writeRate / 12.5), period: P.period, NR: P.NR, NW: P.NW });
   const orb = G.createGLOrb(canvas, {}); orb.setTraffic(trafficOf(), true); orb.set(P); orb.reset();   // dash.js buildOrb()
+  globalThis.__dash = { E, get basis() { return basis; } };   // dash.js assigns window.__dash at the END of the module, AFTER buildOrb(): the state driver's source() is null at creation, so its first tick() resets the machine (fills lring ...). Set before the orb exists, the machine was never initialised.
   const SP = F.createPlayer({ calls, buildPlan: (c, f) => RP.buildPlan(c, false, { from: f, len: 1e9 }, Infinity), emit: (p, at, callAt) => { const e = E.push(p.k, at, p.tok, p.dur); if (e) { orb.addCall(e.kind, e.tok, e.dur * 1000); e.agent = RP.syncAgent(p, callAt, RP.NAMES_ON); } } });   // replay.js emit + dash.js OBS.hooks.event: every pushed event feeds the orb's sand (addCall) the moment it is pushed, then carries its agent record
   const ax0 = W.axisOf(P.chainYaw, P.chainPitch); let epiSrc = null, epiOut = null; const epiArm = (a) => { if (!a) return a; if (a !== epiSrc) { epiSrc = a; epiOut = { ...a, phasor: W.EPI.phasor }; } return epiOut; };
   const syncEngine = () => { const p = E.p; p.tokMode = P.tokMode; p.gCore = P.gCore; p.speed = P.wspeed * (P.chainDir === 'reverse' ? -1 : 1); p.coreDepth = P.coreDepth; p.tMantle = P.tMantle; p.tCrust = P.tCrust; p.NR = P.NR; p.NW = P.NW; };   // dash.js syncEngine()

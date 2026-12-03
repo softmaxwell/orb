@@ -438,7 +438,10 @@ function hashSoon() { if (play.on) { if (!hashT) hashT = setTimeout(() => { hash
 window.addEventListener('hashchange', () => { const h = C.parseHash(location.hash); if (!h.s || !IX.sessions.some((s) => s.id === h.s)) return;
   if (h.s !== (S && S.id)) { $('pick').value = h.s; load(h.s, h); return; }
   if (h.t == null && h.z == null) return; const mine = C.makeHash({ s: S.id, t: play.t, z: view.b - view.a, v: view.a, A: pins.A, B: pins.B, sel, names }); if (mine === location.hash) return;   // our own replaceState does not fire hashchange; a pasted / edited link in the same session applies
-  load(h.s, h); });
+  // forensic tl3 #6: IN PLACE (no reload of the session or the orb page): the view, the pins, the selection and the names are applied and the orb is steered to the playhead
+  if (h.z) { const c = h.v != null ? h.v + h.z / 2 : h.t != null ? h.t : (view.a + view.b) / 2; view = C.clampView({ a: c - h.z / 2, b: c + h.z / 2 }, S.lo, S.hi); }
+  pins = { A: h.A, B: h.B, snapA: null, snapB: null }; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); pinsPending = pins.A != null || pins.B != null;
+  if (h.t != null) seek(h.t, false); else draw(); renderPanel(); });
 new ResizeObserver(() => { orbSize(); if (S) { layout(); draw(); } }).observe(document.body);
 (async () => {
   IX = await (await fetch('timeline-data/index.json')).json(); orbSize();
