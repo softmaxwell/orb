@@ -204,7 +204,8 @@ void main(){
     float mxc = max(col.r, max(col.g, col.b)); col *= mix(1.0, min(1.0, uBc.x / max(mxc, 1e-4)), hwq);
     float g0 = 1.0 + 0.35 * fr, gq = sz / g0, cg = max(uBc.y - 1.0, 1e-3); if (gq > 1.0) sz = mix(sz, g0 * (1.0 + cg * tanh((gq - 1.0) / cg)), hwq * wfq); }
   if (uDbg > 0.5) { col = mix(vec3(0.2), vec3(0.0, 1.0, 0.3), clamp(cwq, 0.0, 1.0)); col = mix(col, vec3(1.0, 0.15, 0.15), clamp(twq, 0.0, 1.0)); }   // tuning only (?epiringdbg=1): the ring's weights as colours, crest green, trough red
-  gl_PointSize = max(1.0, uSize * uDpr * s * sz); vC = vec4(col, uA * al);
+  float rD = smoothstep(0.05, 1.0, length(P.xyz) / (uRef / 1.1)); sz *= mix(0.62, 1.12, rD); float dA = mix(1.3, 0.8, rD); col *= mix(0.9, 1.0, rD);   // 12-04 one ball: the dots are smaller and denser (more opaque) toward the core, larger and sparser at the surface: a smooth function of the radius (the age-rank strata move with their own band rates already)
+  gl_PointSize = max(1.0, uSize * uDpr * s * sz); vC = vec4(col, uA * al * dA);
 }`;
 const SVS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -262,7 +263,7 @@ const JADE_FS = `#version 300 es
 precision highp float;
 in vec3 vP, vN, vO, vX; in float vH; out vec4 o;
 uniform mat3 uM; uniform vec4 uDyeD[64], uDyeP[64]; uniform int uNd; uniform vec3 uVW[3]; uniform vec3 uFlow; uniform float uLiq, uXk, uHue; uniform vec3 uL, uSigB, uSigR, uSigW, uCr, uCw, uTn; uniform float uCam, uR, uTime, uSigK, uSigS, uMs, uBack, uKey, uAmb, uDye, uVein, uSheen, uG;
-uniform float uDp; uniform vec3 uSw;   // s46 DEPTH (?depth=0 = off): uDp = volume lighting + inner shells on, uSw = the slow camera sway as a shift of the inner shells (R units)
+uniform float uDp; uniform vec3 uSw;   // s46 DEPTH (?depth=0 = off): uDp = volume lighting on (the inner shells were removed 12-04: one cohesive ball; uSw is unused)
 uniform vec4 uSt, uSt2, uSt3;   // s43 STATES (lab11/states.js): uSt = (idle drift, tool wait, vortex, ripple pulse), uSt2 = (ripple age s, wake, swirl clock s, 0), uSt3 = (sleep, breath -1..1, tool swirl rad/s, vortex rad/s); all levels 0 = the untouched path
 float hs(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -293,7 +294,8 @@ void main(){
     float faA = fbm(qA), fbA = fbm(qA * 1.3 + vec3(5.2, 1.7, 9.2) + 2.0 * faA), faB = fbm(qB), fbB = fbm(qB * 1.3 + vec3(5.2, 1.7, 9.2) + 2.0 * faB);
     fa = mix(faB, faA, wA); fb = mix(fbB, fbA, wA); vein = pow(1.0 - abs(2.0 * fb - 1.0), 5.0) * 1.0; }
   if (ST && S > 0.0) { clr = S * smoothstep(hTop - 0.3, hTop + 0.1, yv); sed = S * (1.0 - smoothstep(hTop - 0.45, hTop, yv)); vein *= (1.0 - 0.9 * clr) * (1.0 + 0.9 * sed); fa = mix(fa, 0.5, 0.7 * clr); }   // above the sediment the body clears, below it the veins pile up
-  vec3 sig = uSigB, sg = sig * uSigK * (1.0 + uDye * (fa - 0.5) * 2.0);
+  float bImp = length(cross(vP, rd)) / uR, dens = 1.0 - smoothstep(0.0, 1.0, bImp);   // 12-04 one ball: the optical density of the gel rises smoothly toward the centre (impact parameter of the refracted ray: 0 = through the core), no radius where anything steps
+  vec3 sig = uSigB * (1.0 + 0.55 * dens * dens), sg = sig * uSigK * (1.0 + uDye * (fa - 0.5) * 2.0);
   vec3 T = exp(-sg * ce), sT = sg + uSigS, sc = uSigS * (1.0 - exp(-sT * ce)) / sT;
   vec3 tc = mix(uCw, uCr, uTn.y), lc = mix(vec3(1.0), tc, uTn.x);
   vec3 kd = normalize(uL), bd = normalize(vec3(0.25, 0.15, -1.0));
@@ -311,15 +313,10 @@ void main(){
     float lp = dot(col, vec3(0.3, 0.59, 0.11)); col = rc / dot(rc, vec3(0.3, 0.59, 0.11)) * lp * 1.15; }
   col = col * (1.0 - F) + (uHue > 0.5 ? vec3(0.45, 1.0, 0.92) * (env * 1.6) : vec3(env)) * F * lc + sheen;   // the grazing reflection is tinted aqua under the cogent hue (a grey veil is what made the body milky)
   float vl = 1.0, shA = 0.0;   // s46 DEPTH
-  if (uDp > 0.5) {   // (1) VOLUME LIGHT: a soft key from the upper left front lights the ball as a solid (lit side warm-bright, shadow side darker and cooler, jade kept), the wave faces take the same light as slope lighting; a faint glow toward the centre. (2) INNER SHELLS: the mantle (0.64 R) and the core (0.32 R) as faint translucent spheres seen through the body along the refracted ray: a thin bright silhouette edge + a Fresnel-lit film, faded by the depth travelled, shifted by the slow sway (parallax against the outer surface)
+  if (uDp > 0.5) {   // (1) VOLUME LIGHT: a soft key from the upper left front lights the ball as a solid (lit side warm-bright, shadow side darker and cooler, jade kept), the wave faces take the same light as slope lighting; a faint glow toward the centre. No inner shells: the layers differ only by a smooth radial density gradient (liquid absorption above, dot size/alpha in the dot shader)
     vec3 nb = normalize(vP); float lb = dot(nb, kd), lit = smoothstep(-0.7, 0.8, lb), slope = clamp((dot(n, kd) - lb) * 1.5, -0.4, 0.4);
     vl = mix(0.4, 1.3, lit) * (1.0 + slope); col *= vl * mix(vec3(1.0), vec3(0.78, 0.94, 1.1), 1.0 - lit);
     col += vec3(0.04, 0.38, 0.30) * 0.2 * pow(ndv, 3.0) * (0.55 + 0.45 * lit);
-    vec3 p0 = vP - uSw * uR; float bb = dot(p0, rd), dm2 = max(dot(p0, p0) - bb * bb, 0.0) / (uR * uR);
-    if (bb < 0.0) { for (int si = 0; si < 2; si++) { float rs = si == 0 ? 0.64 : 0.32, wd = si == 0 ? 0.016 : 0.012; vec3 sc2 = si == 0 ? vec3(0.25, 0.95, 0.85) : vec3(0.5, 1.0, 0.7); vec3 pS = vP - uSw * (si == 0 ? 0.65 : 1.0) * uR; float bS = dot(pS, rd), d2S = max(dot(pS, pS) - bS * bS, 0.0) / (uR * uR), dmin = sqrt(d2S), ins = rs * rs - d2S;
-        if (bS < 0.0) { float t0 = (-bS - sqrt(max(ins, 0.0)) * uR) / uR, dfade = exp(-0.5 * t0), edge = exp(-pow((dmin - rs) / wd, 2.0)), fill = 0.0;
-          if (ins > 0.0) { vec3 nS = normalize(pS + rd * (t0 * uR)); float cs = clamp(dot(nS, -rd), 0.0, 1.0); fill = 0.07 + 0.3 * pow(1.0 - cs, 3.0) + 0.3 * smoothstep(-0.3, 0.9, dot(nS, kd)) * (0.4 + 0.6 * cs); }   // a lit sphere (key side bright, far side dark), so a shell reads as a ball, not a ring
-          float sv = 0.6 * fill * dfade * (si == 0 ? 0.85 : 1.0); edge *= 0.0; col += sc2 * sv; shA += sv; } } }   // owner 12-03: no silhouette lines, the shells read only as faint lit volume
   }
   col = col / (1.0 + 0.55 * col);
   vec3 qx = normalize(transpose(uM) * (vP + chord * uR * rd)), vOd = vO; float dyM = 1.0; if (ST && S > 0.0) { vOd = normalize(vO + upO * 0.7 * S); qx = normalize(qx + upO * 0.7 * S); dyM = 1.0 - 0.85 * S * smoothstep(hTop - 0.3, hTop + 0.1, dot(vO, upO)); }   // s43: the dye settles too (sampled from higher up, cleared above the sediment)   // S30: the dye is seen THROUGH the body too: the far side of the chord (the exit point) carries 60 % of its density
