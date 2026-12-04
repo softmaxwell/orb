@@ -53,7 +53,7 @@ export const TRACES = [
   { key: 'tr_ctx', name: 'context', has: anyA((a) => a.prefill > 0), drives: OVERLAY_ONLY, evidence: [['debugstate.js', /const ctxOf = /]], absent: [['waves.js', /ctxOf/], ['fluid-gpu.js', /ctxOf/]] },
   // s43: looping, dwelling and focus change DRIVE the orb's working states (states.js, under ?liquid=1); effort, motion and spread stay overlay-only
   ...((DRV) => ['effort', 'focus', 'motion', 'spread', 'looping', 'dwelling'].map((k) => ({ key: k, name: k, signal: true, has: anyA((a) => a.prefill != null || a.output != null), drives: DRV[k] ? DRV[k][0] : OVERLAY_ONLY, evidence: [['sessionsig.js', /export const SIGNALS/]].concat(DRV[k] ? [['states.js', DRV[k][1]]] : []), ...(DRV[k] ? null : { absent: [['waves.js', /sessionsig/], ['states.js', new RegExp('\\.' + k + '\\b')]] }) })))({
-    focus: ['focus change (p <= .1) -> one ripple ring (states.js, liquid)', /s\.noiseP <= L\.ripple\.pMax/], looping: ['looping (the same calls repeating) -> a quiet eddy in the liquid (states.js; needs 8 calls and 4 high readings in a row)', /smoothstep\(L\.vortex\.lo, L\.vortex\.hi, held\)/], dwelling: ['dwelling -> faster idle settle (states.js, liquid)', /this\.settleRate = 1 \+ dw/] }),
+    focus: ['focus change (p <= .1) -> one ripple ring (states.js, liquid)', /s\.noiseP <= L\.ripple\.pMax/], looping: ['looping (the same calls repeating) -> a quiet eddy (states.js, liquid; held repeat)', /smoothstep\(L\.vortex\.lo, L\.vortex\.hi, held\)/], dwelling: ['dwelling -> faster idle settle (states.js, liquid)', /this\.settleRate = 1 \+ dw/] }),
 ];
 export const channelsPresent = (evs) => TRACES.filter((c) => c.has(evs || [])).map((c) => c.name);
 // the live value of every channel (null = nothing yet) for the TRACES rows and their sparklines
