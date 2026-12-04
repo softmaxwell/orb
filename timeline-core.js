@@ -10,19 +10,19 @@
 //   exportWindow(...)    the selected window as JSON, ALLOW-LISTED fields only (numbers, enums, generic tool names, ids)
 //   parseHash / makeHash deep links  #s=<id>&t=<sec>&z=<span>[&v=<view start>][&A=..][&B=..][&sel=a-b][&n=<state name>]
 //   sessionLabel(entry)  the honest, descriptive picker label from the index's focus + activity mix (no project names)
-export const ORB = [   // key, plain name, plain sublabel, colour, gloss (the jargon lives here, behind the lane's i button)
-  ['push', 'arm push', 'poke depth, in orb radii (R)', '#ffc446', 'how far the tip of the orb\'s arm chain pushes the skin out, in orb radii (R; 1 R = the orb\'s radius)'],
-  ['dyeR', 'read colour', 'cyan haze, in puff units (pu)', '#3ddfff', 'how much cyan colour (the orb\'s sign for input being read) is still visible, in puff units (pu: 1 pu is about what one full-size 20,000-token read leaves); it fades with a 10 s time constant'],
-  ['dyeW', 'write colour', 'magenta haze, in puff units (pu)', '#ff3ddf', 'how much magenta colour (the orb\'s sign for output being written) is still visible, in puff units (pu, as for the cyan row); 10 s fade'],
-  ['surfE', 'skin motion', 'how much the skin moves (au)', '#e2e8f0', 'how much the orb\'s skin is moving: the energy of its slow swell plus its ripples, in arbitrary units (au): only comparable within one session'],
-  ['ring', 'ripples', 'ripple height, in radii', '#93c5fd', 'typical height of the ring-shaped ripples on the skin (the root-mean-square, "rms", of the ripple height), in orb radii'],
-  ['swirl', 'spin', 'how fast it turns, rad/s', '#a3e635', 'how fast the whole orb rotates, in radians per second (the swirl)'],
-  ['ctx', 'context held', 'prompt size, in tokens', '#94a3b8', 'how much the agent is holding in its prompt: the latest call\'s prompt size, in tokens'],
-  ['aspect', 'egg shape', '1 = perfectly round', '#f0abfc', 'how stretched (egg-shaped) the orb is; 1 means perfectly round'],
+export const ORB = [   // key, PLAIN name (the Details default), plain sublabel, colour, gloss (the technical name and the jargon live here, in the hover and behind the lane's i button), technical name (the hover keeps it)
+  ['push', 'how hard it pushes', 'how far its arm pokes the skin, in orb radii', '#ffc446', 'technical name "arm push": how far the tip of the orb\'s arm chain pushes the skin out, in orb radii (R; 1 R = the orb\'s radius)', 'arm push (R)'],
+  ['dyeR', 'reading colour', 'cyan haze: how much it just read', '#3ddfff', 'technical name "read colour (pu)": how much cyan colour (the orb\'s sign for input being read) is still visible, in puff units (pu: 1 pu is about what one full-size 20,000-token read leaves); it fades with a 10 s time constant', 'read colour (pu)'],
+  ['dyeW', 'writing colour', 'magenta haze: how much it just wrote', '#ff3ddf', 'technical name "write colour (pu)": how much magenta colour (the orb\'s sign for output being written) is still visible, in puff units (pu, as for the cyan row); 10 s fade', 'write colour (pu)'],
+  ['surfE', 'how much the skin moves', 'swell plus ripples, in relative units', '#e2e8f0', 'technical name "skin motion (au)": how much the orb\'s skin is moving: the energy of its slow swell plus its ripples, in arbitrary units (au): only comparable within one session', 'skin motion (au)'],
+  ['ring', 'ripple height', 'how tall the ripples are, in orb radii', '#93c5fd', 'technical name "ring rms (R)": typical height of the ring-shaped ripples on the skin (the root-mean-square of the ripple height), in orb radii', 'ripples (R rms)'],
+  ['swirl', 'how fast it turns', 'spin, in radians per second', '#a3e635', 'technical name "swirl (rad/s)": how fast the whole orb rotates, in radians per second', 'swirl (rad/s)'],
+  ['ctx', 'how much it is holding in mind', 'the size of its prompt, in tokens', '#94a3b8', 'technical name "context (tok)": how much the agent is holding in its prompt: the latest call\'s prompt size, in tokens', 'context held (tokens)'],
+  ['aspect', 'how egg-shaped it is', '1 = perfectly round', '#f0abfc', 'technical name "aspect": how stretched (egg-shaped) the orb is; 1 means perfectly round', 'aspect ratio'],
 ];
 // why a channel is 0 everywhere (the gutter label): the orb's cyan read dye is made ONLY by read events (a call's fresh input tokens, prefill - cached > 0); a game / live-play stream has actions (writes) and no reads, so it is truly 0 there, not a stale lane (proof-timeline FIX-C2).
 export const zeroWhy = (S, ch) => (ch === 'dyeR' && !S.calls.some((c) => c.fresh > 0) ? 'no reads in this stream' : ch === 'dyeW' && !S.calls.some((c) => c.out > 0) ? 'no writes in this stream' : null);
-export const ORB_UNIT = { push: 'R', ring: 'R', swirl: 'rad/s', ctx: 'tok', dyeR: 'pu', dyeW: 'pu', surfE: 'au', aspect: '' };   // R = orb radii, pu = puff units, au = arbitrary units   // short units kept in the compact gutter label
+export const ORB_UNIT = { push: 'radii', ring: 'radii', swirl: 'rad/s', ctx: 'tokens', dyeR: 'puffs', dyeW: 'puffs', surfE: 'units', aspect: '' };   // spelled out (pass 3): radii = orb radii, puffs = colour puffs (1 = about one full 20,000-token read), units = relative units; the technical short names are in each row's hover
 // STATE band colours + the ink printed on them: every pair is >= 4.5:1 (timeline.test.mjs checks); 'split' (hatched) prints its name on a dark pill instead
 export const STATE_COL = { productive: '#2f9e6a', stuck: '#c2410c', looping: '#e8590c', idle_waiting: '#4a5368', split: '#8a7a2e' };
 const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };

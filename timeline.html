@@ -27,12 +27,15 @@
       <div id="ntxt" aria-live="polite"><div id="nhead"></div><div class="nl" id="nvid" hidden><b id="nvl">Video</b><span></span></div><div class="nl" id="norb" hidden><b>Orb</b><span></span></div></div>
       <div id="nact">
         <button id="tourbtn" class="primary big" title="a 60-second guided story: four moments, each with what to look at on the video and on the orb">&#9654; Watch the 60-second story</button>
-        <div id="tourbar" hidden><span id="tourtxt"></span><span class="bar"><i id="tourprog"></i></span><button id="tourstop">stop</button></div>
+        <div id="tourbar" hidden><button id="tourback" title="previous step (left arrow)">&#9664; Back</button><span id="tourtxt"></span><button id="tournext" title="next step (right arrow)">Next &#9654;</button><span class="bar"><i id="tourprog"></i></span><button id="tourstop">stop</button></div>
       </div>
     </section>
     <section id="striprow" aria-label="what the agent does and how the orb responds">
       <canvas id="strip" title="the last 16 seconds and the next 8: what the agent does (top) and how the orb responds (bottom). Click to jump."></canvas>
     </section>
+    <details id="key" open><summary>What the colours mean</summary><div class="kb">
+      <div><b>The orb.</b> It swells while the agent thinks. <span class="c">Cyan</span> haze = it is reading new information. <span class="m">Magenta</span> haze = it is writing. A thin ring = it just acted.</div>
+      <div><b>The strip.</b> Top: what it does (<span class="m">magenta</span> bars = thinking, ticks = actions, a <span class="c">cyan</span> tick = it read something new). Bottom: how the orb reacts (white line = how much the skin moves, magenta fill = how hard it pushes).</div></div></details>
     <div id="ctl">
       <button id="play" title="play / pause (Space)">&#9654; play</button>
       <span class="grp" id="speeds" title="playback speed"><button data-s="0.5">0.5&times;</button><button data-s="1" class="on">1&times;</button><button data-s="4">4&times;</button><button data-s="16">16&times;</button></span>

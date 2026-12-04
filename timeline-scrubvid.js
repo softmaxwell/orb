@@ -13,7 +13,7 @@ export const videoTime = (t, m) => (frameIndex(t, m) + 0.5) / m.fps;            
 export function scrubView({ hasVideo, ready, dragging, orbSynced, shown }) {
   const usable = !!hasVideo && !!ready;
   if (dragging) return usable ? { show: true, mode: 'video', snap: false } : { show: false, mode: 'checkpoint', snap: true };
-  if (shown && usable && !orbSynced) return { show: true, mode: 'video', snap: false };   // released: hold the video until the exact seek reports synced
+  if (usable && !orbSynced) return { show: true, mode: 'video', snap: false };   // not dragging but the live orb is not yet exactly at the playhead (first load, a jump, a re-sync): the rendered orb frame for the playhead stands in, so the panel is never visibly behind (pass 3)
   return { show: false, mode: 'live', snap: false };
 }
 // the status line while scrubbing with the video: honest about the step and the offset between the playhead and the frame shown
