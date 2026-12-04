@@ -319,7 +319,7 @@ void main(){
     if (bb < 0.0) { for (int si = 0; si < 2; si++) { float rs = si == 0 ? 0.64 : 0.32, wd = si == 0 ? 0.016 : 0.012; vec3 sc2 = si == 0 ? vec3(0.25, 0.95, 0.85) : vec3(0.5, 1.0, 0.7); vec3 pS = vP - uSw * (si == 0 ? 0.65 : 1.0) * uR; float bS = dot(pS, rd), d2S = max(dot(pS, pS) - bS * bS, 0.0) / (uR * uR), dmin = sqrt(d2S), ins = rs * rs - d2S;
         if (bS < 0.0) { float t0 = (-bS - sqrt(max(ins, 0.0)) * uR) / uR, dfade = exp(-0.5 * t0), edge = exp(-pow((dmin - rs) / wd, 2.0)), fill = 0.0;
           if (ins > 0.0) { vec3 nS = normalize(pS + rd * (t0 * uR)); float cs = clamp(dot(nS, -rd), 0.0, 1.0); fill = 0.07 + 0.3 * pow(1.0 - cs, 3.0) + 0.3 * smoothstep(-0.3, 0.9, dot(nS, kd)) * (0.4 + 0.6 * cs); }   // a lit sphere (key side bright, far side dark), so a shell reads as a ball, not a ring
-          float sv = (fill + 0.55 * edge) * dfade * (si == 0 ? 0.85 : 1.0); col += sc2 * sv; shA += sv; } } }
+          float sv = 0.6 * fill * dfade * (si == 0 ? 0.85 : 1.0); edge *= 0.0;   // owner 12-03 ('why are there these two white circles??'): NO silhouette lines; the shells read only as faint lit volume col += sc2 * sv; shA += sv; } } }
   }
   col = col / (1.0 + 0.55 * col);
   vec3 qx = normalize(transpose(uM) * (vP + chord * uR * rd)), vOd = vO; float dyM = 1.0; if (ST && S > 0.0) { vOd = normalize(vO + upO * 0.7 * S); qx = normalize(qx + upO * 0.7 * S); dyM = 1.0 - 0.85 * S * smoothstep(hTop - 0.3, hTop + 0.1, dot(vO, upO)); }   // s43: the dye settles too (sampled from higher up, cleared above the sediment)   // S30: the dye is seen THROUGH the body too: the far side of the chord (the exit point) carries 60 % of its density
