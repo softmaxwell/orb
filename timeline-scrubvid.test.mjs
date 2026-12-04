@@ -1,0 +1,13 @@
+// timeline-scrubvid.test.mjs: the pure sync / fallback logic of the orb scrub video (timeline-scrubvid.js)
+import assert from 'node:assert/strict'; import { test } from 'node:test';
+import { validMeta, frameIndex, frameTime, videoTime, scrubView, scrubVideoStatus } from './timeline-scrubvid.js';
+const m = { dt: 0.5, n: 100, fps: 30, w: 360, h: 360 };
+test('meta validity', () => { assert.ok(validMeta(m)); assert.ok(!validMeta(null)); assert.ok(!validMeta({ dt: 0, n: 5, fps: 30 })); assert.ok(!validMeta({ dt: 1, n: 0, fps: 30 })); });
+test('frame index rounds to the nearest frame and clamps', () => { assert.equal(frameIndex(0, m), 0); assert.equal(frameIndex(0.2, m), 0); assert.equal(frameIndex(0.3, m), 1); assert.equal(frameIndex(-5, m), 0); assert.equal(frameIndex(1e6, m), 99); assert.equal(frameTime(10.2, m), 10); });
+test('video time is the middle of the frame slot, monotone', () => { assert.equal(videoTime(0, m), 0.5 / 30); let p = -1; for (let t = 0; t <= 60; t += 0.1) { const v = videoTime(t, m); assert.ok(v >= p); p = v; } assert.ok(videoTime(1e9, m) < 100 / 30); });
+test('coarse step (giant sessions)', () => { const g = { dt: 20, n: 7357, fps: 30 }; assert.equal(frameTime(1000, g), 1000); assert.equal(frameTime(1009, g), 1000); assert.equal(frameTime(1011, g), 1020); });
+test('dragging with a usable video shows it and does not ask the orb for a checkpoint state', () => { const a = scrubView({ hasVideo: true, ready: true, dragging: true, orbSynced: true, shown: false }); assert.deepEqual(a, { show: true, mode: 'video', snap: false }); });
+test('no video (or not loaded yet) falls back to the checkpoint scrub', () => { for (const x of [{ hasVideo: false, ready: false }, { hasVideo: true, ready: false }]) assert.deepEqual(scrubView({ ...x, dragging: true, orbSynced: true, shown: false }), { show: false, mode: 'checkpoint', snap: true }); });
+test('after release the video holds until the live orb is synced, then fades', () => { assert.equal(scrubView({ hasVideo: true, ready: true, dragging: false, orbSynced: false, shown: true }).show, true); assert.deepEqual(scrubView({ hasVideo: true, ready: true, dragging: false, orbSynced: true, shown: true }), { show: false, mode: 'live', snap: false }); });
+test('never shown when idle', () => { assert.equal(scrubView({ hasVideo: true, ready: true, dragging: false, orbSynced: false, shown: false }).show, false); });
+test('status line is honest', () => { assert.match(scrubVideoStatus(10.2, m), /^scrubbing: rendered orb at 0\.5 s steps \(frame at 10\.0 s, 0\.2 s behind the playhead\)$/); assert.match(scrubVideoStatus(1009, { dt: 20, n: 9999, fps: 30 }), /rendered orb at 20 s steps/); });

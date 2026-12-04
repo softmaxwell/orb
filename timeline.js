@@ -5,7 +5,7 @@
 // Orb: the embedded replay (index.html?v2=1&replay=<id>&sync=1) runs on the trace clock 1:1 (no idle compression) and is steered by postMessage {type:'orb-sync'};
 //   it answers {type:'orb-clock', t (the ENGINE's simulated time), wall (when it was read), playing, settling} every 100 ms. "orb synced" is green only when the AGE-COMPENSATED clock is within tolerance, not settling, same play state
 //   (timeline-ff.js syncVerdict). A seek rebuilds the state by fast-forward (replay.js); pause freezes it; the playhead waits for an orb that cannot keep up. Nothing here sends data off the machine.
-import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js';
+import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js'; import { createScrubVideo, scrubVideoStatus } from './timeline-scrubvid.js';
 const { ORB, fmt, fmtDur, kfmt, human } = C;
 const $ = (id) => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), mini = $('mini'), mx = mini.getContext('2d');
 const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#8d97ab', grid: '#1a2030', text: '#d5dbe7', err: '#ff5c5c', bg: '#0a0c12', row: '#0e1219', trans: '#e8edf7' };
@@ -65,6 +65,7 @@ async function load(id, h = null) {
     if (h.t != null) play.t = Math.max(S.lo, Math.min(S.hi, h.t)); pins.A = h.A; pins.B = h.B; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); }
   $('scrub').max = F.scrubMax(S.hi - S.lo);
   pinsPending = pins.A != null || pins.B != null; restoring = false;
+  SV.attach(id);   // the orb scrub video (timeline-scrubvid.js): no video for this session = the checkpoint scrub mode
   VID.attach(S);   // gameplay video beside the orb (timeline-video.js), sessions with a `video` in their bundle only
   layout(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
 }
@@ -83,6 +84,7 @@ $('orb').addEventListener('load', () => {
 // orbSend seek: false | true (exact: restore + step) | 'scrub' (the nearest saved state, no stepping)
 function orbSend(seek = false, t = play.t) { if (!orbReady || !S) return; if (seek === true) lastSeekMs = performance.now(); $('orb').contentWindow.postMessage({ type: 'orb-sync', t, speed: play.speed, playing: play.on, seek }, location.origin); }
 let keyScrub = false;   // a HELD step / jump key scrubs (the orb follows each step), a single press seeks once
+const SV = createScrubVideo();   // pre-rendered orb frames shown over the orb panel while the playhead is dragged
 const SC = C.createScrubber();   // scrub mode (timeline-ff.js): while the playhead is dragged the orb shows the nearest saved state; on release / rest ONE exact seek
 const scrubMove = (t) => { seek(t, false, true); };
 const seekK = (t, rc) => (keyScrub ? seek(t, rc, true) : seek(t, rc));
@@ -97,18 +99,20 @@ window.addEventListener('message', (ev) => { if (ev.origin !== location.origin |
   if (pinsPending && orbReady && !orbClk.settling && !restoring) { pinsPending = false; restorePins(); }
   setSync(); });
 function setSync() {
+  svUpdate();
   const el = $('sync'); if (!orbReady || !orbClk) { el.className = 'off'; el.innerHTML = '<i></i>orb: loading the replay'; return; }
   const v = verdict(), c = orbClk, b = c.built;
   // how the orb got to this state, in plain words: a saved state is fetched and stepped on (exact), or the previous state was stepped on (exact); only a missing saved-state file ever gives "approximate"
   const how = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
     : `APPROXIMATE: no saved-state file for this session, so the orb was rebuilt from only the previous ${Math.round(b.warm)} s of events (its swirl and colour history are not the true ones)`) : '';
   const slow = play.on && c.playing && c.rate != null && c.asked > 1 && c.rate < 0.85 * c.asked ? `orb runs at ${c.rate.toFixed(1)}× (${c.asked}× asked): it takes every 1/60 s step, so this machine cannot go faster; the playhead follows it` : '';
-  const scrubbing = SC.dragging && !restoring, msg = scrubbing ? C.scrubStatus(play.t, c.scrub ? c.scrub.ckT : null) : restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
+  const scrubbing = SC.dragging && !restoring, svOn = scrubbing && SV.shown, msg = scrubbing ? (svOn ? scrubVideoStatus(play.t, SV.meta) : C.scrubStatus(play.t, c.scrub ? c.scrub.ckT : null)) : restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
   $('orbwrap').classList.toggle('busy', !!c.settling && !scrubbing);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
   el.className = (v.ok || scrubbing) && !restoring ? 'ok' : 'off'; el.title = how + ' · the orb\'s clock is its engine\'s simulated time, compensated for the age of the reading';
-  if (scrubbing) { el.innerHTML = `<i></i>${msg}${c.scrub ? ` · restored in ${c.scrub.ms} ms` : ''}`; return; }
+  if (scrubbing) { el.innerHTML = `<i></i>${msg}${!svOn && c.scrub ? ` · restored in ${c.scrub.ms} ms` : ''}`; return; }
   el.innerHTML = `<i></i>${msg} · Δ ${v.d == null ? '?' : (v.d >= 0 ? '+' : '') + v.d.toFixed(1)} s · ${play.on ? play.speed + '× playing' : 'paused (orb frozen at its exact state)'}${slow ? '<br><span class="note" style="color:#ffd27a">' + slow + '</span>' : ''}${how && !c.settling ? '<br><span class="note">' + how + '</span>' : ''}`;
 }
+const svUpdate = () => SV.update({ dragging: SC.dragging && !restoring, orbSynced: !!(orbReady && orbClk && !orbClk.settling && verdict().ok), t: play.t });   // dragging: the video frame at the playhead; after release it holds until the live orb is exactly synced
 let seekTimer = 0, seekPend = false;   // seekPend: a debounced seek is about to be sent, so the orb's (old) reading is not a reason for an automatic re-seek
 function seek(t, recentre = true, scrub = false) {
   play.t = Math.max(S.lo, Math.min(S.hi, t));
@@ -446,7 +450,7 @@ window.addEventListener('keydown', (e) => {
   if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
   if (act) { e.preventDefault(); keyScrub = e.repeat && (k === ',' || k === '.' || k === '[' || k === ']'); act(); keyScrub = false; } });
 window.addEventListener('keyup', (e) => { if (SC.dragging && (e.key === ',' || e.key === '.' || e.key === '[' || e.key === ']')) scrubRelease(); });
-function tick(now) { { const a = SC.frame(now); if (a) { if (a.kind === 'snap') orbSend('scrub', a.t); else { clearTimeout(seekTimer); seekPend = false; orbSend(true, a.t); } setSync(); } }
+function tick(now) { { const a = SC.frame(now); if (a) { if (a.kind === 'snap') { if (!svUpdate().snap) { /* the video shows the frame: the orb is not asked for a checkpoint state */ } else orbSend('scrub', a.t); } else { clearTimeout(seekTimer); seekPend = false; orbSend(true, a.t); } setSync(); } }
   if (play.on && S) { const hold = SC.dragging || (orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000);   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
     if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; if (S) VID.follow({ t: play.t, on: play.on, speed: play.speed }); requestAnimationFrame(tick); }
 setInterval(setSync, 500);
