@@ -205,3 +205,31 @@ export function sessionLabel(e) {   // { title, short, mix } from an index entry
   const cut = e.gaps_removed_s > 0 ? ` (+${fmtDur(e.gaps_removed_s)} of pauses cut)` : '';   // codex tl1 #4: upstream gap compression is part of the duration's meaning
   return { title, mix, dur, cut, short: `${title}${mix ? ' (' + mix + ')' : ''} · ${dur}${cut}` };
 }
+
+// ---------- SCRUB MODE (owner 2026-12-03: "i want to see the orb actions in real time as i scrub") ----------
+// PURE drag-mode state machine. While the playhead is being dragged (scrub bar, lane click-drag, minimap, held step keys) the orb shows its REAL saved state at the nearest checkpoint at or before the playhead
+// ('snap': a restore from memory, NO stepping); when the drag ends (release) or rests for REST_MS, ONE exact seek ('exact': restore + step to the playhead) runs and the orb continues live.
+// The host calls move(t, nowMs) on every drag move, frame(nowMs) once per animation frame (coalesces: only the LATEST playhead is sent, intermediate positions are skipped), release() on pointer up.
+export const SCRUB_REST_MS = 250;
+export function createScrubber({ restMs = SCRUB_REST_MS } = {}) {
+  let dragging = false, t = 0, dirty = false, lastMove = 0, sent = null, ended = false;
+  return {
+    get dragging() { return dragging; }, get t() { return t; },
+    move(nt, now) { dragging = true; ended = false; t = nt; lastMove = now; dirty = dirty || nt !== sent; },
+    // -> { kind: 'snap', t } | { kind: 'exact', t } | null. 'exact' ends the drag (the orb then steps from its checkpoint to t and continues live).
+    frame(now) {
+      if (!dragging) return null;
+      if (ended || now - lastMove >= restMs) { dragging = false; dirty = false; ended = false; sent = null; return { kind: 'exact', t }; }
+      if (dirty) { dirty = false; sent = t; return { kind: 'snap', t }; }
+      return null;
+    },
+    release() { if (!dragging) return null; dragging = false; dirty = false; ended = false; sent = null; return { kind: 'exact', t }; },
+  };
+}
+// the status line while scrubbing: honest about the offset between the playhead and the saved moment the orb shows
+export function scrubStatus(playT, ckT) {
+  if (ckT == null) return 'scrubbing: fetching the nearest saved orb moment';
+  const d = playT - ckT;
+  return `scrubbing: orb at the nearest saved moment (Δ ${Math.max(0, d).toFixed(1)} s behind the playhead)${d > SCRUB_GAP_S ? ' · saved moments are sparse here' : ''}`;
+}
+export const SCRUB_GAP_S = 5;   // a gap between saved moments above this is called out as sparse

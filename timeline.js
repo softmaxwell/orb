@@ -80,14 +80,20 @@ $('orb').addEventListener('load', () => {
     st.textContent = '#replaybadge,#dbgchip,#dbg,#dbgtabs,#dbghud,#f3hint,#hud,#toast,#btbadge,#edBanner{display:none!important}'; d.head.appendChild(st); } catch (e) { /* same-origin only */ }
   orbReady = true; $('orb').style.visibility = ''; orbSend(true);
 });
-function orbSend(seek = false, t = play.t) { if (!orbReady || !S) return; if (seek) lastSeekMs = performance.now(); $('orb').contentWindow.postMessage({ type: 'orb-sync', t, speed: play.speed, playing: play.on, seek }, location.origin); }
+// orbSend seek: false | true (exact: restore + step) | 'scrub' (the nearest saved state, no stepping)
+function orbSend(seek = false, t = play.t) { if (!orbReady || !S) return; if (seek === true) lastSeekMs = performance.now(); $('orb').contentWindow.postMessage({ type: 'orb-sync', t, speed: play.speed, playing: play.on, seek }, location.origin); }
+let keyScrub = false;   // a HELD step / jump key scrubs (the orb follows each step), a single press seeks once
+const SC = C.createScrubber();   // scrub mode (timeline-ff.js): while the playhead is dragged the orb shows the nearest saved state; on release / rest ONE exact seek
+const scrubMove = (t) => { seek(t, false, true); };
+const seekK = (t, rc) => (keyScrub ? seek(t, rc, true) : seek(t, rc));
+const scrubRelease = () => { const a = SC.release(); if (a) { clearTimeout(seekTimer); seekPend = false; orbSend(true, a.t); setSync(); } };
 const verdict = () => F.syncVerdict({ clk: orbClk, nowMs: nowAbs(), playT: play.t, playOn: play.on, speed: play.speed });
 window.addEventListener('message', (ev) => { if (ev.origin !== location.origin || !ev.data) return; const m = ev.data;
   if (m.type === 'orb-need-reload') { if (!restoring) orbLoad(play.t); return; }   // the orb cannot continue to that time from its state: a fresh page replays it from the start
   if (m.type !== 'orb-clock' || !Number.isFinite(+m.t)) return;
-  orbClk = { t: +m.t, wall: +m.wall || nowAbs(), playing: !!m.playing, speed: +m.speed || 1, asked: +m.asked || +m.speed || 1, rate: m.rate != null ? +m.rate : null, settling: !!m.settling, ff: m.ff || null, built: m.built || null, pre: m.pre || null, ck: m.ck || null };
+  orbClk = { t: +m.t, wall: +m.wall || nowAbs(), playing: !!m.playing, speed: +m.speed || 1, asked: +m.asked || +m.speed || 1, rate: m.rate != null ? +m.rate : null, settling: !!m.settling, ff: m.ff || null, built: m.built || null, pre: m.pre || null, ck: m.ck || null, scrub: m.scrub || null };
   if (pauseAdopt && !play.on && m.ack && !m.settling && Math.abs(m.t - play.t) < 4 * Math.max(1, play.speed)) { pauseAdopt = false; play.t = Math.max(S.lo, Math.min(S.hi, m.t)); draw(); hashSoon(); }   // the paused orb froze at ITS time: the playhead shows exactly that
-  const v = verdict(); if (!restoring && !seekPend && F.needReseek({ d: v.d, speed: play.speed, lastSeekMs, nowMs: nowAbs(), settling: orbClk.settling })) orbSend(true);
+  const v = verdict(); if (!restoring && !seekPend && !SC.dragging && F.needReseek({ d: v.d, speed: play.speed, lastSeekMs, nowMs: nowAbs(), settling: orbClk.settling })) orbSend(true);
   if (pinsPending && orbReady && !orbClk.settling && !restoring) { pinsPending = false; restorePins(); }
   setSync(); });
 function setSync() {
@@ -97,15 +103,18 @@ function setSync() {
   const how = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
     : `APPROXIMATE: no saved-state file for this session, so the orb was rebuilt from only the previous ${Math.round(b.warm)} s of events (its swirl and colour history are not the true ones)`) : '';
   const slow = play.on && c.playing && c.rate != null && c.asked > 1 && c.rate < 0.85 * c.asked ? `orb runs at ${c.rate.toFixed(1)}× (${c.asked}× asked): it takes every 1/60 s step, so this machine cannot go faster; the playhead follows it` : '';
-  const msg = restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
-  $('orbwrap').classList.toggle('busy', !!c.settling);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
-  el.className = v.ok && !restoring ? 'ok' : 'off'; el.title = how + ' · the orb\'s clock is its engine\'s simulated time, compensated for the age of the reading';
+  const scrubbing = SC.dragging && !restoring, msg = scrubbing ? C.scrubStatus(play.t, c.scrub ? c.scrub.ckT : null) : restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
+  $('orbwrap').classList.toggle('busy', !!c.settling && !scrubbing);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
+  el.className = (v.ok || scrubbing) && !restoring ? 'ok' : 'off'; el.title = how + ' · the orb\'s clock is its engine\'s simulated time, compensated for the age of the reading';
+  if (scrubbing) { el.innerHTML = `<i></i>${msg}${c.scrub ? ` · restored in ${c.scrub.ms} ms` : ''}`; return; }
   el.innerHTML = `<i></i>${msg} · Δ ${v.d == null ? '?' : (v.d >= 0 ? '+' : '') + v.d.toFixed(1)} s · ${play.on ? play.speed + '× playing' : 'paused (orb frozen at its exact state)'}${slow ? '<br><span class="note" style="color:#ffd27a">' + slow + '</span>' : ''}${how && !c.settling ? '<br><span class="note">' + how + '</span>' : ''}`;
 }
 let seekTimer = 0, seekPend = false;   // seekPend: a debounced seek is about to be sent, so the orb's (old) reading is not a reason for an automatic re-seek
-function seek(t, recentre = true) {
+function seek(t, recentre = true, scrub = false) {
   play.t = Math.max(S.lo, Math.min(S.hi, t));
   if (recentre && (play.t < view.a || play.t > view.b)) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp / 2, b: play.t + sp / 2 }, S.lo, S.hi); }
+  if (scrub) { clearTimeout(seekTimer); seekPend = false; SC.move(play.t, performance.now()); draw(); setSync(); return; }
+  if (SC.dragging) SC.release();
   clearTimeout(seekTimer); seekPend = true; seekTimer = setTimeout(() => { seekPend = false; orbSend(true); }, 150); draw(); hashSoon();   // debounced: a scrub drag rebuilds the orb once it stops
 }
 // resolves true when the orb reports it is AT time t and settled (paused there, or playing in step); false after the timeout
@@ -383,12 +392,17 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); if (!S) return;
   else { const t = e.offsetX > LABW ? T(e.offsetX) : (view.a + view.b) / 2, f = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)); view = C.zoomAt(view, t, f, S.lo, S.hi); }
   draw(); hashSoon(); }, { passive: false });
 cv.addEventListener('mousedown', (e) => { if (!S) return; if (e.offsetX < LABW) { const r = rowAt(e.offsetY); if (r && r.k !== 'axis') showInfo(r, e.clientX, e.clientY); return; }
-  drag = { x: e.offsetX, a: view.a, b: view.b, moved: false, sel: e.shiftKey, t0: T(e.offsetX) }; cv.focus({ preventScroll: true }); });
+  drag = { x: e.offsetX, a: view.a, b: view.b, moved: false, sel: e.shiftKey, t0: T(e.offsetX), grab: !e.shiftKey && Math.abs(e.offsetX - X(play.t)) < 7 };   // grab: the press is on the playhead line: dragging it SCRUBS (the orb follows in real time) instead of panning
+  if (drag.grab) scrubMove(T(e.offsetX)); cv.focus({ preventScroll: true }); });
 const offX = (e) => e.clientX - cv.getBoundingClientRect().left;   // drags are tracked on the window: leaving the canvas mid-drag does not drop them
-window.addEventListener('mouseup', (e) => { if (mdrag && S && (play.t < view.a || play.t > view.b)) { const m = (view.b - view.a) * 0.04; seek(Math.max(view.a + m, Math.min(view.b - m, play.t)), false); }   // threshold tl3 #2: a dragged overview box never leaves the playhead (and the orb) outside the view: the playhead moves to its nearest edge
-  if (drag && S) { if (!drag.moved && e.target === cv && e.offsetX > LABW && !drag.sel) seek(T(e.offsetX), false); if (drag.sel && drag.moved) { if (tab !== 'select') setTab('select'); else renderSelect(); hashSoon(); } } drag = null; mdrag = null; mini.style.cursor = 'grab'; });
+window.addEventListener('mouseup', (e) => { if (mdrag && mdrag.grab) scrubRelease();
+  else if (mdrag && S && (play.t < view.a || play.t > view.b)) { const m = (view.b - view.a) * 0.04; seek(Math.max(view.a + m, Math.min(view.b - m, play.t)), false); }   // threshold tl3 #2: a dragged overview box never leaves the playhead (and the orb) outside the view: the playhead moves to its nearest edge
+  if (drag && S && drag.grab) scrubRelease();
+  else if (drag && S) { if (!drag.moved && e.target === cv && e.offsetX > LABW && !drag.sel) seek(T(e.offsetX), false); if (drag.sel && drag.moved) { if (tab !== 'select') setTab('select'); else renderSelect(); hashSoon(); } } drag = null; mdrag = null; mini.style.cursor = 'grab'; });
 window.addEventListener('mousemove', (e) => { if (!S) return; const ox = offX(e);
+  if (mdrag && mdrag.grab) { const t = Math.max(S.lo, Math.min(S.hi, miniT(ox))), sp = view.b - view.a; view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); scrubMove(t); hashSoon(); return; }
   if (mdrag) { const d = (ox - mdrag.x) / PW() * (S.hi - S.lo), sp = view.b - view.a; view = C.clampView({ a: mdrag.a + d, b: mdrag.a + d + sp }, S.lo, S.hi); draw(); hashSoon(); return; }
+  if (drag && drag.grab) { drag.moved = true; scrubMove(Math.max(S.lo, Math.min(S.hi, T(ox)))); return; }
   if (drag) { const dx = ox - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
     if (drag.moved && drag.sel) { const t1 = Math.max(S.lo, Math.min(S.hi, T(ox))); sel = [Math.min(drag.t0, t1), Math.max(drag.t0, t1)]; }
     else if (drag.moved) { const dt = dx / PW() * (drag.b - drag.a); view = C.clampView({ a: drag.a - dt, b: drag.b - dt }, S.lo, S.hi); hashSoon(); } }
@@ -407,15 +421,16 @@ cv.addEventListener('touchend', () => { touch = null; hashSoon(); });
 // minimap: drag the box, or click to centre the view there
 const miniT = (x) => S.lo + (x - LABW) / PW() * (S.hi - S.lo);
 mini.addEventListener('mousedown', (e) => { if (!S || e.offsetX < LABW) { if (S) showInfo({ k: 'mini' }, e.clientX, e.clientY); return; } const t = miniT(e.offsetX), sp = view.b - view.a;
-  if (t < view.a || t > view.b) { view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); seek(t, false); }   // a click outside the box moves the view AND the playhead (the orb follows)
+  if (t < view.a || t > view.b) { view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); scrubMove(t); mdrag = { x: e.offsetX, a: view.a, grab: true }; mini.style.cursor = 'grabbing'; draw(); return; }   // a press outside the box moves the view AND the playhead, and dragging on scrubs (the orb follows in real time)
   mdrag = { x: e.offsetX, a: view.a }; mini.style.cursor = 'grabbing'; draw(); });
-$('scrub').addEventListener('input', (e) => seek(F.scrubToT(e.target.value, S.lo, S.hi)));
+$('scrub').addEventListener('input', (e) => scrubMove(F.scrubToT(e.target.value, S.lo, S.hi)));
+$('scrub').addEventListener('change', scrubRelease); $('scrub').addEventListener('pointerup', scrubRelease); $('scrub').addEventListener('keyup', scrubRelease); $('scrub').addEventListener('blur', scrubRelease);
 const zoomBy = (f) => { view = C.zoomAt(view, play.t >= view.a && play.t <= view.b ? play.t : (view.a + view.b) / 2, f, S.lo, S.hi); draw(); hashSoon(); };
 const pan = (fr) => { const d = (view.b - view.a) * fr; view = C.clampView({ a: view.a + d, b: view.b + d }, S.lo, S.hi); draw(); hashSoon(); };
 const fit = () => { view = { a: S.lo, b: S.hi }; draw(); hashSoon(); };
 const toInteresting = () => { view = { a: DEF.a, b: DEF.b }; seek(DEF.t, false); };
-const jump = (dir) => { const t = C.nextEvent(EVS, play.t, dir); if (t == null) return; const sp = view.b - view.a; if (t < view.a + sp * 0.1 || t > view.b - sp * 0.1) view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); seek(t, false); };
-const step = (dir) => { const t = C.stepCall(S, play.t, dir); if (t != null) seek(t); };
+const jump = (dir) => { const t = C.nextEvent(EVS, play.t, dir); if (t == null) return; const sp = view.b - view.a; if (t < view.a + sp * 0.1 || t > view.b - sp * 0.1) view = C.clampView({ a: t - sp / 2, b: t + sp / 2 }, S.lo, S.hi); seekK(t, false); };
+const step = (dir) => { const t = C.stepCall(S, play.t, dir); if (t != null) seekK(t, true); };
 $('zin').onclick = () => zoomBy(0.5); $('zout').onclick = () => zoomBy(2); $('fit').onclick = fit; $('interesting').onclick = toInteresting; $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);
 for (const b of document.querySelectorAll('#speeds button')) b.onclick = () => setSpeed(+b.dataset.s);
 function setSpeed(s) { play.speed = s; for (const b of document.querySelectorAll('#speeds button')) b.classList.toggle('on', +b.dataset.s === s); orbSend(false); setSync(); }
@@ -429,8 +444,10 @@ window.addEventListener('keydown', (e) => {
   const act = { ArrowLeft: () => pan(-0.2), ArrowRight: () => pan(0.2), '+': () => zoomBy(0.5), '=': () => zoomBy(0.5), '-': () => zoomBy(2), _: () => zoomBy(2), ArrowUp: () => zoomBy(0.5), ArrowDown: () => zoomBy(2),
     '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { sel = null; draw(); renderPanel(); hashSoon(); } }[k];
   if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
-  if (act) { e.preventDefault(); act(); } });
-function tick(now) { if (play.on && S) { const hold = orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000;   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
+  if (act) { e.preventDefault(); keyScrub = e.repeat && (k === ',' || k === '.' || k === '[' || k === ']'); act(); keyScrub = false; } });
+window.addEventListener('keyup', (e) => { if (SC.dragging && (e.key === ',' || e.key === '.' || e.key === '[' || e.key === ']')) scrubRelease(); });
+function tick(now) { { const a = SC.frame(now); if (a) { if (a.kind === 'snap') orbSend('scrub', a.t); else { clearTimeout(seekTimer); seekPend = false; orbSend(true, a.t); } setSync(); } }
+  if (play.on && S) { const hold = SC.dragging || (orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000);   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
     if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; if (S) VID.follow({ t: play.t, on: play.on, speed: play.speed }); requestAnimationFrame(tick); }
 setInterval(setSync, 500);
 // ---------- deep links ----------
@@ -453,4 +470,4 @@ new ResizeObserver(() => { orbSize(); if (S) { layout(); draw(); } }).observe(do
   $('pick').onchange = () => { $('pick').blur(); if (play.on) toggle(); load($('pick').value); hashSoon(); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
   await load($('pick').value, h); requestAnimationFrame(tick);
 })();
-window.__tl = { vid: VID.el, seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time
+window.__tl = { get px() { return X(play.t); }, get dragging() { return SC.dragging; }, vid: VID.el, seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time

@@ -74,7 +74,7 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
   const pumpSync = (ahead = 0) => { const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return 0; d.E.evSpeed = spd(); d.E.histFreeze = true; return SP.pump(ahead, spd(), d.E.t); };
   const nextTask = () => new Promise((r) => setTimeout(r, 0));
   const clockMsg = (ack) => { const d = window.__dash, running = !!(playing && !ff && SP && SP.ready), asked = speed;
-    return { type: 'orb-clock', t: SP ? SP.t : 0, wall: performance.timeOrigin + performance.now(), playing: running, want: playing, speed: running && pb.rate != null ? Math.min(asked, Math.max(0.05, pb.rate)) : asked, asked, rate: running && pb.rate != null ? +pb.rate.toFixed(2) : null, settling: !!ff, ack: !!ack,
+    return { type: 'orb-clock', t: SP ? SP.t : 0, scrub: scrubState.on ? { ckT: scrubState.ckT, ms: +scrubState.ms.toFixed(1), n: scrubState.n } : null, wall: performance.timeOrigin + performance.now(), playing: running, want: playing, speed: running && pb.rate != null ? Math.min(asked, Math.max(0.05, pb.rate)) : asked, asked, rate: running && pb.rate != null ? +pb.rate.toFixed(2) : null, settling: !!ff, ack: !!ack,
       ff: ff ? { to: ff.to, progress: Math.min(1, ff.done / Math.max(1, ff.steps)), warm: ff.warm, exact: ff.exact, fetching: !!ff.fetching } : null, built, pre: PREIX ? { n: PREIX.cks.length, mb: +(PREIX.bytes / 1048576).toFixed(1), to: PREIX.cks.length ? PREIX.cks[PREIX.cks.length - 1] : 0, every: PREIX.budget } : null, ck: { n: ck.n, every: ck.every, mb: +(ck.bytes / 1048576).toFixed(1), to: ck.last ? ck.last.t : 0 } }; };
   const report = (ack) => { if (window.parent !== window && SP) window.parent.postMessage(clockMsg(ack), location.origin); };
   // EXACT SEEK, PRECOMPUTED (ck-build.mjs, run at export time in Node on the same orb code): timeline-data/ck/<replay>.ck.json lists the saved simulation states (the whole state: waves.js snapshot + fluid-gpu.js snapshot + the chain frame +
@@ -89,12 +89,33 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
   const resetTo = (d, s0) => { hardResetEngine(d.E); d.E.histFreeze = true; d.E.events.length = 0; if (d.orb && d.orb.reset) d.orb.reset(); if (d.basis) for (const k of Object.keys(d.basis)) delete d.basis[k]; SP.begin(s0); };
   const ckBase = () => new URL(`timeline-data/ck/${encodeURIComponent(name)}`, location.href).href;
   const loadPreIndex = () => fetch(ckBase() + '.ck.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.v === 1 && j.done && j.cks && j.cks.length) PREIX = j; }).catch(() => {});
-  async function preFetch(t) {   // -> { ckT, snap } for the saved state a seek to t starts from, or null
-    if (!PREIX) return null; const k = pickCkIdx(PREIX.cks, t); if (k < 0) return null; const si = Math.floor(k / PREIX.shardN); let sh = shardC.get(si);
+  const SHARD_KEEP = 48;   // decoded shards kept in memory (a restore from one is memory -> state); the one the playhead is in is never evicted
+  function shardAt(si, near = si) {   // -> the (cached) promise of the decoded checkpoint list of shard si
+    let sh = shardC.get(si);
     if (!sh) { const sp = PREIX.shards[si]; if (!sp) return null; sh = fetch(new URL(sp.f, ckBase()).href).then((r) => { if (!r.ok) throw new Error('shard'); return r.arrayBuffer(); }).then((ab) => new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((ab) => { const u = new Uint8Array(ab); return ckUnpack(isLz(u) ? lzDecode(u) : u); });
-      shardC.set(si, sh); for (const key of [...shardC.keys()]) if (shardC.size > 3 && key !== si) { shardC.delete(key); break; } sh.catch(() => shardC.delete(si)); }
-    const list = await sh; return { ckT: PREIX.cks[k], snap: list[k - si * PREIX.shardN].get() };
+      shardC.set(si, sh); sh.catch(() => shardC.delete(si));
+      while (shardC.size > SHARD_KEEP) { let far = -1, fd = -1; for (const key of shardC.keys()) { const dd = Math.abs(key - near); if (dd > fd) { fd = dd; far = key; } } if (far === si) break; shardC.delete(far); } }
+    return sh; }
+  async function preFetch(t, low = false) {   // -> { ckT, snap } for the saved state a seek to t starts from, or null (low: a t before the first saved state takes the first one: scrub mode)
+    if (!PREIX) return null; let k = pickCkIdx(PREIX.cks, t); if (k < 0 && low) k = 0; if (k < 0) return null; const si = Math.floor(k / PREIX.shardN); const sh = shardAt(si); if (!sh) return null;
+    const list = await sh; return { ckT: PREIX.cks[k], snap: list[k - si * PREIX.shardN].get(), k };
   }
+  // BACKGROUND PREFETCH (scrub mode): a session whose shards total <= PREFETCH_ALL_BYTES is fetched and decoded whole, one shard at a time (idle time, nearest the playhead first); a larger one keeps the shards around the playhead.
+  const PREFETCH_ALL_BYTES = 40 * 1048576; let pfRun = false;
+  async function prefetchAround(t) { if (!PREIX || pfRun) return; pfRun = true;
+    try { const total = PREIX.shards.reduce((a, x) => a + (x.bytes || 0), 0), all = total <= PREFETCH_ALL_BYTES, k0 = Math.max(0, pickCkIdx(PREIX.cks, t)), s0 = Math.floor(k0 / PREIX.shardN), n = PREIX.shards.length, order = [];
+      for (let d = 0; d < n; d++) { if (s0 + d < n) order.push(s0 + d); if (d && s0 - d >= 0) order.push(s0 - d); if (!all && d >= 3) break; }
+      for (const si of order) { const sh = shardAt(si, s0); if (sh) { try { await sh; } catch (e) { /* retried on demand */ } } await new Promise((r) => setTimeout(r, 30)); } } finally { pfRun = false; } }
+  // SCRUB (owner: the orb must follow a dragged playhead in real time): {seek:'scrub', t} restores the saved state at or before t from memory and renders it ONCE, no stepping; the latest request wins (coalesced), the exact seek follows on release.
+  const scrubState = { on: false, ckT: null, ms: 0, n: 0, valid: false }; let scrubWant = null, scrubBusy = false, scrubGen = 0;
+  async function scrubOne(t) { const d = window.__dash; if (!d || !SP || !SP.ready || !snapOK() || !PREIX) return false;
+    ffTok++; ff = null; ffOn = false; playing = false; scrubState.on = true; const a = performance.now(), gen = scrubGen;
+    const pre = await preFetch(t, true); if (!pre || gen !== scrubGen) return false;
+    if (!(scrubState.valid && scrubState.ckT === pre.ckT)) { ledgerOf(d.E); pageRestore(hh(), pre.snap); built = { from: 0, exact: true, warm: 0, how: 'restore', ckT: pre.ckT, pre: true }; clean = true; d.advance(0); scrubState.valid = true; }
+    scrubState.ckT = pre.ckT; scrubState.ms = performance.now() - a; scrubState.n++; (window.__scrubLog || (window.__scrubLog = [])).push({ t, ckT: pre.ckT, ms: scrubState.ms, at: performance.now() }); report(false); prefetchAround(t); return true; }
+  async function scrubTo(t) { scrubWant = t; if (scrubBusy) return; scrubBusy = true;
+    try { while (scrubWant != null) { const w = scrubWant; scrubWant = null; try { await scrubOne(w); } catch (e) { /* the exact seek on release still works */ } await nextTask(); } } finally { scrubBusy = false; } }
+  const scrubEnd = () => { scrubGen++; scrubWant = null; scrubState.on = false; scrubState.valid = false; };
   // A seek only needs the CPU half of the orb (every number that is state: the GPU dots never feed back into it, the Node mock proves it): while the fixed steps run, every WebGL method is shadowed by a no-op on the context
   // instance (the prototype is untouched; delete restores it), so a step costs what it costs in Node (~5 ms with a moving skin, ~0.4 ms at rest) instead of a GPU pass, and the last step of the seek runs with the real GL so the frame on
   // screen is baked from the final state. The dots' own positions are not restorable anyway (re-laid at rest, see fluid-gpu.js restoreSnapshot).
@@ -103,7 +124,7 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
     if (on) { if (glCtx.__muted) return true; const P = WebGL2RenderingContext.prototype, ks = []; for (const k of Object.getOwnPropertyNames(P)) { const dsc = Object.getOwnPropertyDescriptor(P, k); if (k !== 'constructor' && k !== 'getError' && k !== 'isContextLost' && dsc && typeof dsc.value === 'function') ks.push(k); } for (const k of ks) glCtx[k] = () => undefined; glCtx.__muted = ks; }
     else if (glCtx.__muted) { for (const k of glCtx.__muted) delete glCtx[k]; glCtx.__muted = null; } return true; } catch (e) { return false; } };
   async function goTo(t, play) {
-    const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return; playing = play;
+    const d = window.__dash; if (!d || !d.E || !SP || !SP.ready) return; scrubEnd(); playing = play;
     if (ff && ff.to === t) return;   // the same seek again: let the running fast-forward finish (it ends frozen or playing, as `playing` says)
     const can = snapOK(); if (!can && !SP.canContinue(t) && ff == null && window.parent !== window && !window.__replayFresh) { window.parent.postMessage({ type: 'orb-need-reload', t }, location.origin); return; }   // no snapshot API (a non-GL fallback orb): a dirty orb is rebuilt by reloading the page
     const tok = ++ffTok; ffOn = true; ff = { to: t, done: 0, steps: 1, warm: 0, exact: false, fetching: !!PREIX }; report(false);
@@ -137,14 +158,15 @@ if (raw && typeof window !== 'undefined' && !window.__noReplay) {
     const rafOrig = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => rafOrig((t) => { if (cb && cb.name === 'frame') { window.requestAnimationFrame(cb); return; } cb(t); });   // the page's own frame (variable dt) never steps or draws in ?sync=1: only the fixed steps below do
     window.addEventListener('resize', () => { const d = window.__dash; if (d && d.advance && !ff) d.advance(0); });   // a resized embed redraws its (frozen) frame
     const onMsg = (m) => { speed = clampSpeed(+m.speed || 1); const want = !!m.playing, t = Math.max(0, +m.t);
+      if (m.seek === 'scrub') { scrubTo(t); return; }
       if (m.seek) goTo(t, want);
-      else if (want !== playing) { playing = want; pb.acc = 0; pb.last = performance.now(); }
+      else if (want !== playing && !scrubState.on) { playing = want; pb.acc = 0; pb.last = performance.now(); }
       report(true); };
     window.__replaySyncMsg = (m) => { if (SP && SP.ready) onMsg(m); else pend = m; };
     window.addEventListener('message', (ev) => { if (ev.origin !== location.origin) return; const m = ev.data; if (!m || m.type !== 'orb-sync' || !Number.isFinite(+m.t)) return; window.__replaySyncMsg(m); });
     setInterval(() => report(false), 100); requestAnimationFrame(pbFrame);
     const hold = () => { const d = window.__dash; if (d && d.ed && d.ed.setPaused) dashPause(false); else setTimeout(hold, 20); }; hold();   // nothing runs before the first seek: the state is a pure function of the target
-    const bootT = performance.now(); window.__replaySyncStart = async () => { const d = window.__dash; if ((!d || !d.orb) && performance.now() - bootT < 4000) return setTimeout(window.__replaySyncStart, 50); await loadPreIndex(); window.__replayFresh = true; const m = pend; pend = null; if (m) onMsg({ ...m, seek: true }); else goTo(WIN ? WIN.from : 0, playing); window.__replayFresh = false; };
+    const bootT = performance.now(); window.__replaySyncStart = async () => { const d = window.__dash; if ((!d || !d.orb) && performance.now() - bootT < 4000) return setTimeout(window.__replaySyncStart, 50); await loadPreIndex(); prefetchAround(WIN ? WIN.from : 0); window.__replayFresh = true; const m = pend; pend = null; if (m) onMsg({ ...m, seek: true }); else goTo(WIN ? WIN.from : 0, playing); window.__replayFresh = false; };
   }
   const pump = (ahead = 0) => { const d = window.__dash; if (!d || !d.E || !plan.length) return 0; d.E.evSpeed = speed; d.E.histFreeze = true; /* c6 #6: an empty trace never moves the chain through the orb's own context aging */   /* c2 Cause #7: events stamp the replay speed, so their response time constants scale with it */ if (t0 == null) t0 = d.E.t; let n = 0;
     while (n < MAX_PUSH) { const p = plan[i], at = (p.at + cyc * period) / speed + t0; if (!(at <= d.E.t + ahead)) break; if (i === 0 && cyc > 0 && d.E.__ledger) d.E.__ledger.clear(); /* final #5: a loop boundary resets the ledger (minute stats, context and the tracker's feed start the new cycle clean) */ emit(d, p, at, cyc); n++; if (++i >= plan.length) { i = 0; cyc++; } }
