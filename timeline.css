@@ -100,12 +100,12 @@ button.big { font-size:calc(16px*var(--k)); padding:calc(13px*var(--k)) calc(20p
 
 /* ---------- the live strip under the narration: what it does / how the orb responds ---------- */
 #striprow { width:min(var(--stagew), calc(100% - 36px)); margin-top:8px; }
-#strip { display:block; width:100%; height:84px; border-radius:10px; background:var(--panel); border:1px solid var(--line); cursor:pointer; }
+#strip { display:block; width:100%; height:150px; border-radius:10px; background:var(--panel); border:1px solid var(--line); cursor:pointer; }
 
 body.details #striprow { display:none; }   /* the lanes below say the same thing, bigger */
 /* ---------- transport + moments ---------- */
 #ctl { width:min(var(--stagew), calc(100% - 36px)); display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 0 4px; min-width:0; }
-#ctl #scrub { flex:1; min-width:140px; margin:0; accent-color:var(--acc); }
+#ctl #scrub { flex:1; min-width:140px; margin:0; accent-color:#9fb0d8; }
 #clock { color:#fff; font-size:var(--t-small); white-space:nowrap; min-width:104px; text-align:right; }
 #ctl button { padding:4px 10px; }
 #ctl .more { display:flex; gap:6px; align-items:center; } #ctl .more #fit, #ctl .more .grp:nth-child(2) { display:none; } body.details #ctl .more #fit, body.details #ctl .more .grp:nth-child(2) { display:inline-flex; }
@@ -174,3 +174,34 @@ body.details #key { display:none; }
   #readout { padding:8px 16px 18px; line-height:1.5; } #readout details > summary.sec { padding:9px 0 7px; }
   #key .kb { grid-template-columns:1fr; }
 }
+
+/* ---------- pass 4 (12-04): load state, story controls, one link, strip, legend ---------- */
+#orbposter { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scale(var(--orbzoom)); z-index:2; pointer-events:none; opacity:1; transition:opacity .6s ease; } #orbposter:not([src]), #orbposter.gone { opacity:0; }
+#ring { z-index:4; } #cap { z-index:5; }
+#shim, #vshim { position:absolute; inset:0; z-index:3; pointer-events:none; opacity:0; transition:opacity .5s ease; background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.09) 50%,transparent 65%); background-size:260% 100%; animation:shim 1.5s linear infinite; }
+#orbwrap.loading #shim, #vidwrap.loading #vshim { opacity:1; }
+@keyframes shim { 0% { background-position:130% 0; } 100% { background-position:-130% 0; } }
+@media (prefers-reduced-motion: reduce) { #shim, #vshim { animation:none; } }
+#vid { position:relative; z-index:1; }
+/* the shared timecode between the orb and the video */
+#tc { display:none; flex:none; flex-direction:column; align-items:center; justify-content:center; align-self:center; width:calc(76px*var(--k)); text-align:center; gap:2px; }
+#tc b { font:650 calc(20px*var(--k))/1 ui-monospace,SFMono-Regular,Menlo,monospace; font-variant-numeric:tabular-nums; color:#fff; } #tc span { font-size:var(--t-label); color:var(--dim); line-height:1.2; }
+body:not(.novideo) #tc { display:flex; }
+#tc.tick b { color:var(--acc); }
+/* the video label and the orb ring pulse together */
+#cap.pulse { animation:cappulse .55s ease-out; } @keyframes cappulse { 0% { box-shadow:0 0 0 0 rgba(255,196,70,.75); transform:scale(1.07); border-color:var(--acc); } 100% { box-shadow:0 0 0 14px rgba(255,196,70,0); transform:none; } }
+/* the first-run legend: three small icons with one word each, on the orb; hover or focus the ? to see it again */
+#keybtn { position:absolute; right:8px; bottom:8px; z-index:6; width:26px; height:26px; padding:0; border-radius:50%; background:rgba(8,10,16,.7); color:var(--dim); font-weight:650; }
+#keypop { position:absolute; left:8px; bottom:8px; z-index:6; display:flex; gap:12px; padding:6px 12px; border-radius:16px; background:rgba(8,10,16,.82); border:1px solid #3a4560; font-size:var(--t-small); color:#fff; opacity:0; pointer-events:none; transition:opacity .4s; }
+#keypop span { display:inline-flex; align-items:center; gap:5px; }
+#orbwrap.keyon #keypop, #keybtn:hover + #keypop, #keybtn:focus-visible + #keypop { opacity:1; }
+/* the story: large controls, away from the transport; the transport cannot be hit while it runs */
+#tourbar { flex-direction:column; align-items:stretch; gap:8px; }
+#tourbar .tnav { display:flex; gap:12px; } #tourbar .tbtn { flex:1; font-size:calc(17px*var(--k)); font-weight:650; padding:calc(13px*var(--k)) calc(14px*var(--k)); border-radius:10px; min-width:calc(110px*var(--k)); }
+#tourbar .tmeta { display:flex; align-items:center; gap:10px; } #tourbar .bar { flex:1 1 auto; order:0; }
+body.touring #ctl { pointer-events:none; opacity:.3; } body.touring #moments { pointer-events:none; opacity:.5; } body.touring #strip { pointer-events:none; }
+#ctl button.on { background:#273049; color:#fff; border-color:#5b6b92; }
+/* the payoff card at the end of the story */
+#payoff { position:absolute; inset:4px 18px 0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(8,10,16,.82); backdrop-filter:blur(3px); border-radius:12px; } #payoff[hidden] { display:none; }
+#payoff .pcard { max-width:680px; padding:24px 30px; text-align:center; background:var(--panel); border:1px solid #34405a; border-radius:14px; } #payoff p { margin:0 0 18px; font-size:calc(22px*var(--k)); line-height:1.4; font-weight:600; color:#fff; }
+#payoff .pbtns { display:flex; gap:14px; justify-content:center; }

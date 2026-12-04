@@ -87,6 +87,7 @@ async function load(id, h = null, auto = false) {
   $('scrub').max = F.scrubMax(S.hi - S.lo);
   pinsPending = pins.A != null || pins.B != null; restoring = false;
   SV.attach(id);   // the orb scrub video (timeline-scrubvid.js): no video for this session = the checkpoint scrub mode
+  setPosters(id, !linked && !!START); hidePayoff();
   VID.attach(S);   // gameplay video beside the orb (timeline-video.js), sessions with a `video` in their bundle only
   $('hooktxt').textContent = ST.hookFor(E); capHost(); orbSize(); renderCards(); renderMomentsStrip(); lastCap = null; showCap(null); nowKey = '';
   layout(); orbSize(); stripFit(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
@@ -168,10 +169,10 @@ function orbSize1() {
   const K = Math.max(1, Math.min(1.5, Math.min(window.innerWidth / 1440, window.innerHeight / 900))); if (K !== uiK) { uiK = K; document.documentElement.style.setProperty('--k', K.toFixed(3)); if (S) draw(); }   // big screens: type, strip and stage all scale up (1920x1080 = 1.2)
   const Hh = window.innerHeight, Wd = window.innerWidth - (details ? (window.innerWidth < 1300 ? 340 : Math.round(380 * K)) : 0), hasV = !document.body.classList.contains('novideo'), foot = details ? 24 : 0;
   const h = (id) => { const e = $(id) || document.querySelector(id); return e && e.offsetParent !== null ? e.offsetHeight : 0; };
-  const below = h('narr') + 10 + h('striprow') + 8 + h('key') + 6 + h('ctl') + h('moments') + 6 + (details ? parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lanesh')) + 4 : 0), top = document.querySelector('header').offsetHeight + 4;
+  const below = h('narr') + 10 + h('striprow') + 8 + 6 + h('ctl') + h('moments') + 6 + (details ? parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lanesh')) + 4 : 0), top = document.querySelector('header').offsetHeight + 4;
   let sh = Math.max(230, Math.min(1000, Hh - top - below - 8)), side = sh - 4 - foot;
-  const VF = 0.74, need = (sd) => (hasV ? sd * (1 + VF * 16 / 9) + GAPW : sd + GAPW + FEEDW);   // the orb is the hero: a square of the stage height; the video beside it is 74 % as tall (16:9)
-  if (need(side) + 36 > Wd) { side = Math.floor((Wd - 36 - GAPW - (hasV ? 0 : FEEDW)) / (hasV ? 1 + VF * 16 / 9 : 1)); sh = side + 4 + foot; }
+  const VF = 1, TCW = Math.round(76 * K), need = (sd) => (hasV ? sd * (1 + VF * 16 / 9) + 2 * GAPW + TCW : sd + GAPW + FEEDW);   /* pass 4: the orb and the video are the same height, with the shared timecode between them */
+  if (need(side) + 36 > Wd) { side = Math.floor((Wd - 36 - (hasV ? 2 * GAPW + TCW : GAPW + FEEDW)) / (hasV ? 1 + VF * 16 / 9 : 1)); sh = side + 4 + foot; }
   const root = document.documentElement.style; root.setProperty('--stageh', sh + 'px'); root.setProperty('--vidh', Math.round(side * VF) + 'px'); root.setProperty('--stagew', Math.min(Wd - 36, Math.max(hasV ? 0 : 900, Math.round(need(side)))) + 'px');
 }
 
@@ -499,7 +500,7 @@ window.addEventListener('keydown', (e) => {
   if (!S || $('dlg').open) return; const tg = e.target.tagName; if (tg === 'SELECT' || tg === 'INPUT' || tg === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;   // the scrub bar (an INPUT) keeps its own arrow / Home / End keys
   const k = e.key, onBtn = tg === 'BUTTON';
   const act = { ArrowLeft: () => (tour ? tourGo(-1) : pan(-0.2)), ArrowRight: () => (tour ? tourGo(1) : pan(0.2)), '+': () => zoomBy(0.5), '=': () => zoomBy(0.5), '-': () => zoomBy(2), _: () => zoomBy(2), ArrowUp: () => zoomBy(0.5), ArrowDown: () => zoomBy(2),
-    '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { tourStop(); $('cards').classList.remove('open'); sel = null; draw(); renderPanel(); hashSoon(); } }[k];
+    '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { hidePayoff(); tourStop(); $('cards').classList.remove('open'); sel = null; draw(); renderPanel(); hashSoon(); } }[k];
   if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
   if (act) { e.preventDefault(); keyScrub = e.repeat && (k === ',' || k === '.' || k === '[' || k === ']'); act(); keyScrub = false; } });
 window.addEventListener('keyup', (e) => { if (SC.dragging && (e.key === ',' || e.key === '.' || e.key === '[' || e.key === ']')) scrubRelease(); });
@@ -532,13 +533,32 @@ function capHost() { const host = S && S.video ? $('vidwrap') : $('orbwrap'); if
 function showCap(c) { if (!c) { capEl.classList.remove('show'); return; } capEl.className = 'show k-' + c.kind; capEl.innerHTML = '<i></i>' + esc(c.text); capEl.classList.add('flash'); setTimeout(() => capEl.classList.remove('flash'), 380); }
 // the mark on the orb at a real event: one thin ring, in the colour of the event (cyan = it took something in, magenta = it wrote or ran a tool, amber = it acted in the world); at most one per 0.35 s of wall time
 function ringOrb(ev) {
-  const nowM = performance.now(); if (nowM - lastRing < 350) return; const k = ev.kind, col = k === 'call' ? (ev.read ? COL.read : COL.write) : k === 'tool' ? COL.write : (k === 'mining' || k === 'building' || k === 'crafting' || k === 'combat') ? COL.acc : null; if (!col) return;
-  lastRing = nowM; const r = $('ring'); r.style.color = col; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go');
+  const nowM = performance.now(); if (nowM - lastRing < 350) return false; const k = ev.kind, col = k === 'call' ? (ev.read ? COL.read : COL.write) : k === 'tool' ? COL.write : (k === 'mining' || k === 'building' || k === 'crafting' || k === 'combat') ? COL.acc : null; if (!col) return false;
+  lastRing = nowM; const r = $('ring'); r.style.color = col; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); return true;
 }
+/* ONE LINK (pass 4): on a real action the orb's ring, the video's action label, the shared timecode and a tick on the activity strip all pulse in the same frame */
+let stripPulseAt = -1e9, stripPulseT = 0, lastTc = '', posterDone = false;
+function linkPulse(now) {
+  stripPulseAt = now; stripPulseT = play.t;
+  if (capEl.classList.contains('show')) { capEl.classList.remove('pulse'); void capEl.offsetWidth; capEl.classList.add('pulse'); }
+  const tc = $('tc'); tc.classList.add('tick'); setTimeout(() => tc.classList.remove('tick'), 300);
+}
+function setPosters(id, ok) {
+  const b = 'timeline-data/video/', on = ok && ST.hasVideo({ id }), p = $('orbposter'); posterDone = false;
+  if (on) { const u = b + 'poster-orb-' + id + '.jpg'; if (!p.src.endsWith(u)) p.src = u; p.classList.remove('gone'); $('vid').poster = b + 'poster-game-' + id + '.jpg'; }
+  else { p.classList.add('gone'); p.removeAttribute('src'); $('vid').removeAttribute('poster'); }
+  $('orbwrap').classList.add('loading'); $('vidwrap').classList.add('loading');
+}
+function loadFade() {
+  if (!posterDone && orbReady && orbClk && !orbClk.settling) { posterDone = true; $('orbposter').classList.add('gone'); $('orbwrap').classList.remove('loading'); }
+  const vw = $('vidwrap'); if (vw.classList.contains('loading') && $('vid').readyState >= 2) vw.classList.remove('loading');
+}
+
 function causeFrame(now) {
   const c = ST.captionAt(S, play.t); if ((c ? c.key : null) !== (lastCap ? lastCap.key : null)) { lastCap = c; showCap(c); }
-  if (play.on && prevPulseT != null) for (const ev of ST.eventsBetween(S, prevPulseT, play.t)) { pulseLane(ev.lane); ringOrb(ev); }
-  prevPulseT = play.t;
+  if (play.on && prevPulseT != null) for (const ev of ST.eventsBetween(S, prevPulseT, play.t)) { pulseLane(ev.lane); if (ringOrb(ev)) linkPulse(now); }
+  prevPulseT = play.t; loadFade();
+  const tcs = fmt(play.t); if (tcs !== lastTc) { lastTc = tcs; $('tcv').textContent = tcs; }
   if (OPEN && !(play.t >= OPEN.t - 0.5 && play.t <= OPEN.t + OPEN.dur + 0.5)) OPEN = null;   // the opening clip is shown once, where it starts
   narrate(); if (document.body.classList.contains('novideo') && now - nowAt > 250) { nowAt = now; nowCard(); }
 }
@@ -561,38 +581,61 @@ function nowCard() {
   $('nowwhy').textContent = (m.act ? 'Working on: ' + human(m.act.activity) + '. ' : '') + 'The orb swells while it thinks; cyan haze when it reads, magenta when it writes.';
 }
 // ---- the live strip under the narration: what the agent does (top) and how the orb responds (bottom), 16 s back and 8 s ahead of the playhead, drawn from the same data as the lanes
-const SH = 84, strip = $('strip'), sx = strip.getContext('2d'), SLAB = 132, SPAST = 16, SFUT = 8; let SW = 700;
-function stripFit() { const dp = window.devicePixelRatio || 1; SW = Math.max(320, strip.clientWidth || 700); strip.width = Math.round(SW * dp); strip.height = Math.round(SH * dp); }
+const SH = 150, strip = $('strip'), sx = strip.getContext('2d'), SLAB = 132, SPAST = 16, SFUT = 8, OV0 = 98; let SW = 700, ovCache = null;
+function stripFit() { const dp = window.devicePixelRatio || 1; SW = Math.max(320, strip.clientWidth || 700); strip.width = Math.round(SW * dp); strip.height = Math.round(SH * dp); ovCache = null; }
 const stripT = (x) => { const pw = SW - SLAB - 14, t = play.t; return t - SPAST + (x - SLAB) / pw * (SPAST + SFUT); };
+const stripOvT = (x) => S.lo + Math.max(0, Math.min(1, (x - SLAB) / (SW - SLAB - 14))) * (S.hi - S.lo);
+const isBad = (e) => e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout' || e.ok === false;
+/* the whole-session density, binned to the strip width: events per bin (what it does), the share of each bin spent thinking, and the bins that hold a failure */
+function overview(pw) {
+  if (ovCache && ovCache.id === S.id && ovCache.pw === pw) return ovCache;
+  const n = Math.max(20, Math.floor(pw / 3)), span = S.hi - S.lo || 1, act = new Float32Array(n), think = new Float32Array(n), fail = new Uint8Array(n), bi = (t) => Math.max(0, Math.min(n - 1, Math.floor((t - S.lo) / span * n)));
+  if (S.actions && S.actions.length) { for (const e of S.actions) { if (e.kind === 'think' || e.kind === 'chat') continue; const world = e.kind === 'mining' || e.kind === 'building' || e.kind === 'crafting' || e.kind === 'combat'; if (!world && e.tier === 'controller') continue; act[bi(e.t)] += world ? 1 : 0.35; if (isBad(e)) fail[bi(e.t)] = 1; } }
+  else for (const e of S.tools) { act[bi(e.t)] += 1; if (isBad(e)) fail[bi(e.t)] = 1; }
+  for (const c of S.calls) { const d = Math.max(0.3, +c.dur || 0), b0 = bi(c.t), b1 = bi(c.t + d); for (let k = b0; k <= b1; k++) { const l = S.lo + k / n * span, h = l + span / n, ov = Math.min(h, c.t + d) - Math.max(l, c.t); if (ov > 0) think[k] = Math.min(1, think[k] + ov / (span / n)); } }
+  let mx = 0; for (const v of act) mx = Math.max(mx, v);
+  return (ovCache = { id: S.id, pw, n, act, think, fail, mx: mx || 1 });
+}
 function drawStrip() {
-  if (!S) return; const dp = window.devicePixelRatio || 1, w = SW, t = play.t, a = t - SPAST, b = t + SFUT, pw = w - SLAB - 14, XS = (u) => SLAB + (u - a) / (b - a) * pw;
+  if (!S) return; const dp = window.devicePixelRatio || 1, w = SW, t = play.t, a = t - SPAST, b = t + SFUT, pw = w - SLAB - 14, XS = (u) => SLAB + (u - a) / (b - a) * pw, nowM = performance.now();
   sx.setTransform(dp, 0, 0, dp, 0, 0); sx.clearRect(0, 0, w, SH);
-  sx.font = `600 ${13 * uiK}px system-ui`; sx.fillStyle = '#e8edf6'; sx.fillText('What it does', 14, 30); sx.fillText('The orb reacts', 14, 70);
-  sx.font = `${11 * uiK}px system-ui`; sx.fillStyle = COL.dim; sx.fillText(S.actions ? 'actions + thinking' : 'tools + thinking', 14, 44); sx.fillText('swell + ripple', 14, 84 - 4);
+  sx.font = `600 ${13 * uiK}px system-ui`; sx.fillStyle = '#e8edf6'; sx.fillText('What it does', 14, 30); sx.fillText('The orb reacts', 14, 70); sx.fillText('Whole session', 14, OV0 + 26);
+  sx.font = `${11 * uiK}px system-ui`; sx.fillStyle = COL.dim; sx.fillText(S.actions ? 'actions + thinking' : 'tools + thinking', 14, 44); sx.fillText('swell + ripple', 14, 84 - 4); sx.fillText('red = failed', 14, OV0 + 42);
   sx.fillStyle = COL.row; sx.fillRect(SLAB, 6, pw, 40); sx.fillRect(SLAB, 52, pw, 28);
-  sx.save(); sx.beginPath(); sx.rect(SLAB, 0, pw, SH); sx.clip();
+  sx.save(); sx.beginPath(); sx.rect(SLAB, 0, pw, 90); sx.clip();
   const keep = (e0, e1) => e1 >= a && e0 <= b;
-  for (const c of S.calls) { if (c.t > b) break; const d = Math.max(0.3, +c.dur || 0); if (!keep(c.t, c.t + d)) continue; sx.fillStyle = 'rgba(255,61,223,.55)'; sx.fillRect(XS(c.t), 34, Math.max(2, XS(c.t + d) - XS(c.t)), 10); if (c.fresh > 0) { sx.fillStyle = COL.read; sx.fillRect(XS(c.t) - 1, 8, 3, 36); } }
-  if (S.actions && S.actions.length) { for (const e of S.actions) { if (e.t > b) break; if (e.t < a || e.kind === 'think' || e.kind === 'chat') continue; const world = e.kind === 'mining' || e.kind === 'building' || e.kind === 'crafting' || e.kind === 'combat'; if (!world && e.tier === 'controller') continue; const bad = e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout'; sx.fillStyle = bad ? COL.err : KIND[e.kind] || COL.dim; sx.fillRect(XS(e.t) - 1, world ? 10 : 24, 3, world ? 20 : 6); } }
-  else for (const e of S.tools) { if (e.t > b) break; if (e.t < a) continue; sx.fillStyle = e.ok === false ? COL.err : TOOL[e.name] || COL.dim; sx.fillRect(XS(e.t) - 1, 10, 3, 20); }
+  for (const c of S.calls) { if (c.t > b) break; const d = Math.max(0.3, +c.dur || 0); if (!keep(c.t, c.t + d)) continue; sx.fillStyle = 'rgba(255,61,223,.45)'; sx.fillRect(XS(c.t), 34, Math.max(2, XS(c.t + d) - XS(c.t)), 10); sx.fillStyle = 'rgba(255,61,223,.95)'; sx.fillRect(XS(c.t), 31, 2, 16); if (c.fresh > 0) { sx.fillStyle = COL.read; sx.fillRect(XS(c.t) - 1, 8, 3, 36); } }
+  if (S.actions && S.actions.length) { for (const e of S.actions) { if (e.t > b) break; if (e.t < a || e.kind === 'think' || e.kind === 'chat') continue; const world = e.kind === 'mining' || e.kind === 'building' || e.kind === 'crafting' || e.kind === 'combat'; if (!world && e.tier === 'controller') continue; const bad = isBad(e); sx.fillStyle = bad ? COL.err : KIND[e.kind] || COL.dim; sx.fillRect(XS(e.t) - 1, world ? 10 : 24, 3, world ? 20 : 6); if (bad) { sx.beginPath(); sx.arc(XS(e.t) + 0.5, 9, 3.5, 0, 6.3); sx.fill(); } } }
+  else for (const e of S.tools) { if (e.t > b) break; if (e.t < a) continue; const bad = e.ok === false; sx.fillStyle = bad ? COL.err : TOOL[e.name] || COL.dim; sx.fillRect(XS(e.t) - 1, 10, 3, 20); if (bad) { sx.beginPath(); sx.arc(XS(e.t) + 0.5, 9, 3.5, 0, 6.3); sx.fill(); } }
   const hi = S.chMax.push ? S.chMax.push.hi || 1 : 1, hs = S.chMax.surfE ? S.chMax.surfE.hi || 1 : 1, step = 3; sx.beginPath(); sx.moveTo(SLAB, 80);
   for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'push', a + x / pw * (b - a)); sx.lineTo(SLAB + x, 80 - 24 * Math.max(0, Math.min(1, (v || 0) / hi))); } sx.lineTo(SLAB + pw, 80); sx.closePath(); sx.fillStyle = 'rgba(255,61,223,.30)'; sx.fill();
   sx.beginPath(); for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'surfE', a + x / pw * (b - a)), y = 80 - 24 * Math.sqrt(Math.max(0, Math.min(1, (v || 0) / hs))); x ? sx.lineTo(SLAB + x, y) : sx.moveTo(SLAB, y); } sx.strokeStyle = 'rgba(232,237,246,.9)'; sx.lineWidth = 1.5; sx.stroke();
+  const age = nowM - stripPulseAt;
+  if (age < 800) { const k = age / 800, x = XS(stripPulseT); sx.strokeStyle = `rgba(255,196,70,${(1 - k).toFixed(3)})`; sx.lineWidth = 2; sx.beginPath(); sx.arc(x, 20, 6 + 20 * k, 0, 6.3); sx.stroke(); sx.fillStyle = `rgba(255,196,70,${(0.9 * (1 - k)).toFixed(3)})`; sx.fillRect(x - 2, 4, 4, 82); }
   sx.restore();
-  const px = XS(t); sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(px, 2); sx.lineTo(px, SH - 2); sx.stroke(); sx.fillStyle = COL.acc; sx.font = '600 11px system-ui'; sx.fillText('now', px + 5, 16);
+  const px = XS(t); sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(px, 2); sx.lineTo(px, 90); sx.stroke(); sx.fillStyle = COL.acc; sx.font = '600 11px system-ui'; sx.fillText('now', px + 5, 16);
+  /* the whole-session row: density, thinking, failures, key moments, the playhead and the 24 s window above */
+  const o = overview(pw), y1 = SH - 8, hmax = 34, bw = pw / o.n; sx.fillStyle = COL.row; sx.fillRect(SLAB, OV0 + 4, pw, SH - OV0 - 8);
+  for (let k = 0; k < o.n; k++) { const x = SLAB + k * bw, hh = Math.sqrt(o.act[k] / o.mx) * hmax; if (o.think[k] > 0.02) { sx.fillStyle = `rgba(255,61,223,${(0.18 + 0.5 * o.think[k]).toFixed(3)})`; sx.fillRect(x, y1 - 5, Math.ceil(bw), 5); } if (hh > 0.5) { sx.fillStyle = 'rgba(255,196,70,.75)'; sx.fillRect(x, y1 - 7 - hh, Math.max(1, Math.ceil(bw) - 0.5), hh); } if (o.fail[k]) { sx.fillStyle = COL.err; sx.fillRect(x, OV0 + 8, Math.max(2, Math.ceil(bw)), 6); } }
+  const OX = (u) => SLAB + (u - S.lo) / (S.hi - S.lo) * pw;
+  sx.fillStyle = 'rgba(232,237,246,.10)'; sx.fillRect(OX(Math.max(S.lo, a)), OV0 + 4, Math.max(2, OX(Math.min(S.hi, b)) - OX(Math.max(S.lo, a))), SH - OV0 - 8);
+  for (const m of KM) { const x = OX(m.t); sx.fillStyle = m.kind === 'errors' || m.kind === 'stuck' ? COL.err : '#fff'; sx.beginPath(); sx.moveTo(x, OV0 + 16); sx.lineTo(x + 5, OV0 + 22); sx.lineTo(x, OV0 + 28); sx.lineTo(x - 5, OV0 + 22); sx.closePath(); sx.fill(); }
+  sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(OX(t), OV0 + 2); sx.lineTo(OX(t), SH - 4); sx.stroke();
 }
-strip.addEventListener('click', (e) => { if (!S) return; const r = strip.getBoundingClientRect(), x = e.clientX - r.left; if (x < SLAB) return; seek(stripT(x), true); });
+strip.addEventListener('click', (e) => { if (!S) return; const r = strip.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (x < SLAB) return; seek(y >= OV0 ? stripOvT(x) : stripT(x), true); });
 // ---- the 60-second story: the key moments in order, each seeked exactly, then played at 1x with its narration (beats) on screen
 let tour = null, internal = 0, tourSeq = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TOURLBL = '▶ Watch the 60-second story';
-function tourStop() { if (!tour) return; tour = null; $('tourbar').hidden = true; $('tourbtn').textContent = TOURLBL; $('tourbtn').classList.add('primary'); narrKey = ''; }
+function tourStop() { if (!tour) return; tour = null; document.body.classList.remove('touring'); $('tourbar').hidden = true; $('tourbtn').textContent = TOURLBL; $('tourbtn').classList.add('primary'); narrKey = ''; }
 async function tourStart() {
   if (!S) return; if (tour) { tourStop(); return; }
   const plan = ST.tourPlan(S, MS); if (!plan.length) { $('tourbtn').title = 'this session has no key moments to tell a story from'; return; }
   const my = ++tourSeq, alive = () => tour && tour.my === my, t0 = performance.now(); tour = { my, plan, cur: 0 }; OPEN = null; narrKey = '';
   $('tourbtn').textContent = '■ Stop the story'; $('tourbtn').classList.remove('primary'); $('tourbar').hidden = false;
+  document.body.classList.add('touring'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('tourtxt').textContent = 'getting the orb ready';
   internal++; try { if (play.speed !== 1) setSpeed(1); if (!play.on) toggle(); } finally { internal--; }
+  await waitFirstFrame(20000); if (!alive()) return;
   for (let i = 0; i < plan.length;) { if (!alive()) return; const st = plan[i]; tour.cur = i; tour.req = null;
     $('tourtxt').innerHTML = `<b>${i + 1} / ${plan.length}</b>`; $('tourback').disabled = i === 0; $('tournext').textContent = i === plan.length - 1 ? 'Finish' : 'Next \u25B6';
     internal++; try { view = C.clampView({ a: st.t - 25, b: st.t + 95 }, S.lo, S.hi); seek(st.t, false); } finally { internal--; }
@@ -600,13 +643,20 @@ async function tourStart() {
     const until = st.t + st.dur, cap = performance.now() + (st.dur * 2500 + 4000) * (window.__tourCapMul || 1);   // a step gives up after 2.5x its length in wall time (a machine too slow to play it); __tourCapMul is a test hook for the 0.17x headless renderer
     while (alive() && tour.req == null && play.t < until && performance.now() < cap) { $('tourprog').style.width = Math.min(100, (i + Math.max(0, Math.min(1, (play.t - st.t) / st.dur))) / plan.length * 100) + '%'; await sleep(120); }
     if (!alive()) return; i = tour.req != null ? tour.req : i + 1; }
-  if (alive()) tourStop();
+  if (alive()) tourEnd();
 }
+/* the story never plays over a blank orb: it waits for the live orb's first frame, or for the rendered scrub-video frame to stand in for it */
+function waitFirstFrame(ms) { return new Promise((res) => { const t0 = performance.now(), chk = () => { if (posterDone || (SV.ready && SV.shown) || performance.now() - t0 > ms) return res(); setTimeout(chk, 100); }; chk(); }); }
+function hidePayoff() { const p = $('payoff'); if (p.hidden) return; p.hidden = true; if (!tour) $('tourbtn').classList.add('primary'); }
+function tourEnd() { tourStop(); if (play.on) toggle(); $('payoff').hidden = false; $('tourbtn').classList.remove('primary'); $('payreplay').focus(); }
+$('payreplay').onclick = () => { hidePayoff(); tourStart(); }; $('payclose').onclick = hidePayoff;
 $('tourbtn').onclick = tourStart; $('tourstop').onclick = tourStop;
 const tourGo = (d) => { if (!tour) return false; const n = tour.cur + d; if (n < 0) return true; tour.req = n; return true; };   // Next / Back (and the arrow keys): the loop above picks the request up within 120 ms; past the last step it ends the story
 $('tournext').onclick = () => tourGo(1); $('tourback').onclick = () => tourGo(-1);
-{ const k = $('key'); try { if (localStorage.getItem('tlKeySeen') || window.innerHeight < 800) k.open = false; else localStorage.setItem('tlKeySeen', '1'); } catch (e) { /* private mode: it just stays open */ } }   // short windows start folded (the summary line is the legend's handle); the legend is open the first time, then folded (the summary line reopens it); the stage re-measures when it opens or closes
-$('key').addEventListener('toggle', () => orbSize());
+/* the colour legend: a first-run overlay on the orb (three icons, one word each), then on hover or focus of the ? */
+{ const ow = $('orbwrap'); let first = true; try { first = !localStorage.getItem('tlKeySeen2'); localStorage.setItem('tlKeySeen2', '1'); } catch (e) { first = true; }
+  if (first) { ow.classList.add('keyon'); setTimeout(() => ow.classList.remove('keyon'), 9000); }
+  $('keybtn').onclick = () => { const o = ow.classList.toggle('keyon'); $('keybtn').setAttribute('aria-expanded', String(o)); }; }
 function setDetails(on) { details = !!on; document.body.classList.toggle('details', details); $('detailsbtn').setAttribute('aria-pressed', String(details)); if (S) { layout(); orbSize(); stripFit(); legend(); renderPanel(); draw(); } else orbSize(); }
 $('detailsbtn').onclick = () => setDetails(!details);
 // hover tooltip: what the thing under the cursor is, in plain words

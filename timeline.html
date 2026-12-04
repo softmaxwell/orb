@@ -17,25 +17,25 @@
   <div id="center">
     <section id="stage" aria-label="the orb and the recorded gameplay">
       <div id="stagein">
-        <div class="pane" id="orbpane"><div id="orbwrap"><iframe id="orb" title="orb replay at the playhead" tabindex="-1"></iframe><i id="ring" aria-hidden="true"></i></div><div class="foot"><span id="sync" title=""><i></i>orb: loading</span></div></div>
-        <div class="pane" id="vidpane" hidden><div id="vidwrap"><video id="vid" muted playsinline preload="auto" title="the recorded gameplay, following the playhead"></video></div><div class="foot"><span id="vidnote" aria-live="off"></span></div></div>
+        <div class="pane" id="orbpane"><div id="orbwrap"><iframe id="orb" title="orb replay at the playhead" tabindex="-1"></iframe><img id="orbposter" alt="" aria-hidden="true"><i id="ring" aria-hidden="true"></i><button id="keybtn" aria-label="what the orb shows" aria-expanded="false" title="what the orb shows">?</button><div id="keypop" role="note" aria-label="what the orb shows"><span><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="4" fill="none" stroke="#fff" stroke-width="1.5"/><circle cx="10" cy="10" r="8.5" fill="none" stroke="#fff" stroke-width="1" opacity=".5"/></svg>Thinks</span><span><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="6" fill="#3ddfff"/></svg>Reads</span><span><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="6" fill="#ff3ddf"/></svg>Writes</span></div><i id="shim" aria-hidden="true"></i></div><div class="foot"><span id="sync" title=""><i></i>orb: loading</span></div></div>
+        <div id="tc" aria-live="off"><b id="tcv">0:00</b><span>same moment</span></div>
+        <div class="pane" id="vidpane" hidden><div id="vidwrap"><i id="vshim" aria-hidden="true"></i><video id="vid" muted playsinline preload="auto" title="the recorded gameplay, following the playhead"></video></div><div class="foot"><span id="vidnote" aria-live="off"></span></div></div>
         <aside id="nowcard" aria-label="what the agent is doing now"><h3>Right now</h3><div class="big idle" id="nowbig">&nbsp;</div><ul id="feed"></ul><div class="why" id="nowwhy"></div></aside>
       </div>
       <div id="cap" role="status" aria-live="off"></div>
+      <div id="payoff" hidden role="dialog" aria-label="the story is over"><div class="pcard"><p>That's the orb: it swells when the agent thinks, tints when it reads or writes, and rings when it acts.</p><div class="pbtns"><button id="payreplay" class="primary big">&#8635; Replay the story</button><button id="payclose" class="big">Keep exploring</button></div></div></div>
     </section>
     <section id="narr" aria-label="what to look at">
       <div id="ntxt" aria-live="polite"><div id="nhead"></div><div class="nl" id="nvid" hidden><b id="nvl">Video</b><span></span></div><div class="nl" id="norb" hidden><b>Orb</b><span></span></div></div>
       <div id="nact">
         <button id="tourbtn" class="primary big" title="a 60-second guided story: four moments, each with what to look at on the video and on the orb">&#9654; Watch the 60-second story</button>
-        <div id="tourbar" hidden><button id="tourback" title="previous step (left arrow)">&#9664; Back</button><span id="tourtxt"></span><button id="tournext" title="next step (right arrow)">Next &#9654;</button><span class="bar"><i id="tourprog"></i></span><button id="tourstop">stop</button></div>
+        <div id="tourbar" hidden><div class="tnav"><button id="tourback" class="tbtn" title="previous step (left arrow)">&#9664; Back</button><button id="tournext" class="tbtn primary" title="next step (right arrow)">Next &#9654;</button></div><div class="tmeta"><span id="tourtxt"></span><span class="bar"><i id="tourprog"></i></span></div><button id="tourstop" hidden>stop</button></div>
       </div>
     </section>
     <section id="striprow" aria-label="what the agent does and how the orb responds">
       <canvas id="strip" title="the last 16 seconds and the next 8: what the agent does (top) and how the orb responds (bottom). Click to jump."></canvas>
     </section>
-    <details id="key" open><summary>What the colours mean</summary><div class="kb">
-      <div><b>The orb.</b> It swells while the agent thinks. <span class="c">Cyan</span> haze = it is reading new information. <span class="m">Magenta</span> haze = it is writing. A thin ring = it just acted.</div>
-      <div><b>The strip.</b> Top: what it does (<span class="m">magenta</span> bars = thinking, ticks = actions, a <span class="c">cyan</span> tick = it read something new). Bottom: how the orb reacts (white line = how much the skin moves, magenta fill = how hard it pushes).</div></div></details>
+    
     <div id="ctl">
       <button id="play" title="play / pause (Space)">&#9654; play</button>
       <span class="grp" id="speeds" title="playback speed"><button data-s="0.5">0.5&times;</button><button data-s="1" class="on">1&times;</button><button data-s="4">4&times;</button><button data-s="16">16&times;</button></span>
@@ -91,5 +91,6 @@
   <p class="note">Data: numbers, activity enums, generic tool names and ids only. No transcript text, paths or names. Full notes: TIMELINE-README.md.</p>
   <p><button id="dlgclose" autofocus>close</button></p>
 </dialog>
+<script>(function(){ if (location.hash || location.search) return; var id = "footage-s2", b = "timeline-data/video/"; document.getElementById("orbposter").src = b + "poster-orb-" + id + ".jpg"; document.getElementById("vid").poster = b + "poster-game-" + id + ".jpg"; document.getElementById("vidpane").hidden = false; document.getElementById("orbwrap").classList.add("loading"); document.getElementById("vidwrap").classList.add("loading"); })();</script>
 <script type="module" src="timeline.js"></script>
 </body></html>
