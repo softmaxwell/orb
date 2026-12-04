@@ -76,7 +76,7 @@ for (const s of ix.sessions) { const S = C.prep(JSON.parse(fs.readFileSync(D + s
 ok(diffStart >= 6, `interesting default differs from the session start in ${diffStart} of ${ix.sessions.length} sessions`);
 // ---- c3 fixes
 { const PRODUCT = /claude|sonnet|opus|haiku|anthropic|blockgame/i;   // meridian tl3 #3: no company or product name on the page, in the picker, in a download or in a data string it shows
-  for (const f of ['timeline.html', 'timeline.js', 'timeline-core.js']) { const t = fs.readFileSync(here + f, 'utf8').split('\n').map((l, i) => [l, i + 1]).filter(([l]) => PRODUCT.test(l.replace(/game_blockgame_(mind|play)/g, '')));   // the data's lane_class enums are mapped (LANE_PUBLIC) before they leave the page
+  for (const f of ['timeline.html', 'timeline.js', 'timeline-core.js', 'timeline-story.js', 'timeline.css']) { const t = fs.readFileSync(here + f, 'utf8').split('\n').map((l, i) => [l, i + 1]).filter(([l]) => PRODUCT.test(l.replace(/game_blockgame_(mind|play)/g, '')));   // the data's lane_class enums are mapped (LANE_PUBLIC) before they leave the page
     ok(!t.length, `${f}: no company / product name in its text${t.length ? ' (line ' + t[0][1] + ')' : ''}`); }
   const labels = ix.sessions.map((e) => C.sessionLabel(e).short).join(' | '); ok(!PRODUCT.test(labels), 'the session picker labels name no product');
   for (const s of ix.sessions) { const S = C.prep(JSON.parse(fs.readFileSync(D + s.id + '.json', 'utf8'))), o = C.exportWindow(S, S.lo, Math.min(S.hi, S.lo + 600), {}), txt = JSON.stringify(o);
@@ -92,4 +92,10 @@ ok(diffStart >= 6, `interesting default differs from the session start in ${diff
   ok(['push', 'dyeR', 'dyeW', 'surfE', 'ring', 'swirl', 'ctx'].every((k) => C.ORB_UNIT[k]), 'every orb channel with a unit has a short gutter unit');
   const tl = fs.readFileSync(here + 'timeline.js', 'utf8'); ok(!/\/\/[^\n]*\bmx\.fillRect\(/.test(tl) && !/\/\/[^\n]*\bstrokeRect\(/.test(tl.replace(/\/\/ never thinner[^\n]*\n/, '')), 'codex tl3 #6: no line comment swallows the overview box fillRect / strokeRect');
   ok(/mx\.fillRect\(a, 1, w, MINIH - 2\)/.test(tl) && /mx\.strokeRect\(a \+ 0\.75/.test(tl), 'the overview box is drawn (its own statements)'); }
+// ---- design pass 12-03: a calm visual system. No type below 11 px in the CSS or the canvas code; every text colour of the CSS is >= 4.5:1 on the darkest panel it sits on.
+{ const css = fs.readFileSync(here + 'timeline.css', 'utf8'), js = fs.readFileSync(here + 'timeline.js', 'utf8'), small = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]).filter((n) => n < 11);
+  ok(!small.length, 'timeline.css: no font-size under 11 px' + (small.length ? ' (' + small.join(',') + ')' : ''));
+  const jsSmall = [...js.matchAll(/(?:font = |fitText\([^)]*?, )[`'][^`']*?(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]).filter((n) => n < 11); ok(!jsSmall.length, 'timeline.js: no canvas text under 11 px' + (jsSmall.length ? ' (' + jsSmall.join(',') + ')' : ''));
+  const v = {}; for (const m of css.matchAll(/--(\w+):\s*(#[0-9a-f]{6})/gi)) v[m[1]] = m[2];
+  for (const [fg, bg] of [['text', 'panel'], ['dim', 'panel'], ['dim', 'panel2'], ['dim', 'bg'], ['acc', 'panel'], ['ok', 'panel'], ['err', 'bg']]) ok(C.contrast(v[fg], v[bg]) >= 4.5, `--${fg} on --${bg} is ${C.contrast(v[fg], v[bg]).toFixed(1)}:1 (>= 4.5)`); }
 console.log(bad ? `FAILED ${bad}` : `timeline ok (${ix.sessions.length} sessions)`); process.exit(bad ? 1 : 0);

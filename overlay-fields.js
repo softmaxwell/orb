@@ -255,7 +255,7 @@ export const HELP_HEAD = [helpHead()];
 // ---- layout (pure, no DOM): font, row caps and the stack rectangles for a viewport. A stack is <= 34 % wide (36 % when narrow) and sits at one edge, so the centre >= 28 % stays clear.
 export const NARROW_W = 390;
 export function layoutOf(w, h, tier, help, rows = {}, top = 6, tracesRows = 0) {
-  const fs = w < 560 ? 8.5 : help && tier >= 1 ? 9.5 : w < 900 ? 9.5 : 11, lh = Math.round(fs * 1.27), wp = w < 560 ? 0.36 : 0.34;
+  const fs = w < 560 ? 8.5 : help && tier >= 1 ? 9.5 : w < 900 ? 9.5 : tier === 1 ? Math.max(11, Math.min(16, Math.floor(w * 0.0105))) : 11, lh = Math.round(fs * 1.27), wp = w < 560 ? 0.36 : 0.34;
   let maxRows = Math.max(6, Math.floor((h * 0.62) / lh)); if (top > 6) maxRows = Math.max(6, Math.floor((h * 0.62 - (top - 6)) / lh)); const trRows = Math.max(6, Math.floor((h - top - 14) / lh)); if (w < 560) maxRows = Math.max(6, Math.floor((h * 0.45) / lh));
   const helpRowsMax = Math.max(8, Math.floor((h - top - 6) / lh)), narrow = w <= NARROW_W, vis = narrow ? { s: tier >= 1, l: false, r: false } : { s: tier === 1 && !help, l: tier >= 2 || (tier >= 1 && help), r: tier >= 2 || (tier >= 1 && help) };   // s27: at <= 390 px wide the two text stacks are hidden, only the glance strip shows
   const cap = (k) => (help && tier >= 1 ? helpRowsMax : tracesRows && k === 'r' ? trRows : k === 's' ? 12 : maxRows), box = {};
@@ -263,9 +263,9 @@ export function layoutOf(w, h, tier, help, rows = {}, top = 6, tracesRows = 0) {
   return { fs, lh, maxRows, trRows, helpRowsMax, vis, box };
 }
 export const overlaps = (a, b) => !!(a && b) && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-// ---- views / tab bar (owner 2026-12-02: the main view is the 2nd of 4 and was not discoverable). Display order Glance, Details, Why, Help; F3 starts at Details.
+// ---- views / tab bar (owner 2026-12-02: the main view is the 2nd of 4 and was not discoverable). Display order Glance, Details, Why, Help; the first F3 press opens Glance.
 export const VIEWS = [{ name: 'Glance', tier: 1, help: false }, { name: 'Details', tier: 2, help: false }, { name: 'Why', tier: 3, help: false }, { name: 'Help', tier: 2, help: true }];
-export const VIEW_CYCLE = [-1, 1, 2, 3, 0];   // closed, Details, Why, Help, Glance, then closed again
+export const VIEW_CYCLE = [-1, 0, 1, 2, 3];   // design pass 12-03: the FIRST press opens the clean Glance (big tiles + a few plain lines); then Details, Why, Help, then closed again
 export const viewOf = (tier, help) => (!tier ? -1 : help ? 3 : Math.max(0, Math.min(2, tier - 1)));
 export const stepView = (cur, dir = 1) => VIEW_CYCLE[(VIEW_CYCLE.indexOf(cur) + dir + VIEW_CYCLE.length) % VIEW_CYCLE.length];
 export const arrowView = (cur, dir) => (cur < 0 ? cur : (cur + dir + VIEWS.length) % VIEWS.length);

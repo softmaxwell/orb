@@ -5,23 +5,25 @@
 // Orb: the embedded replay (index.html?v2=1&replay=<id>&sync=1) runs on the trace clock 1:1 (no idle compression) and is steered by postMessage {type:'orb-sync'};
 //   it answers {type:'orb-clock', t (the ENGINE's simulated time), wall (when it was read), playing, settling} every 100 ms. "orb synced" is green only when the AGE-COMPENSATED clock is within tolerance, not settling, same play state
 //   (timeline-ff.js syncVerdict). A seek rebuilds the state by fast-forward (replay.js); pause freezes it; the playhead waits for an orb that cannot keep up. Nothing here sends data off the machine.
-import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js'; import { createScrubVideo, scrubVideoStatus } from './timeline-scrubvid.js';
+import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js'; import { createScrubVideo, scrubVideoStatus } from './timeline-scrubvid.js'; import * as ST from './timeline-story.js';
 const { ORB, fmt, fmtDur, kfmt, human } = C;
 const $ = (id) => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), mini = $('mini'), mx = mini.getContext('2d');
-const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#8d97ab', grid: '#1a2030', text: '#d5dbe7', err: '#ff5c5c', bg: '#0a0c12', row: '#0e1219', trans: '#e8edf7' };
+const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#a4afc5', grid: '#1c2433', text: '#e8edf6', err: '#ff6b6b', bg: '#0e1219', row: '#0a0d14', trans: '#e8edf7' };
 const ACT = { planning: '#a78bfa', reviewing: '#8b7bd8', reading_code: '#3d9dff', searching: '#5cc8ff', editing: '#ff3ddf', writing_docs: '#d36bd0', running_tests: '#ffc446', running_commands: '#f59e0b',
   debugging: '#ff6b4a', delegating: '#2dd4bf', researching_web: '#4ade80', waiting_on_user: '#5b6474', waiting_on_tool: '#6b7280', idle: '#3f4856',
   exploring: '#38bdf8', navigating: '#22a3c9', gathering: '#eab308', crafting: '#f59e0b', building: '#fb923c', combat: '#ef4444', socialising: '#c084fc', following_instructions: '#a78bfa', idle_in_world: '#3f4856' };
 const PROG = { advancing: '#4ade80', stuck: '#ff4d4d', backtracking: '#fb923c', unclear: '#4b5563' };
 const STATE = C.STATE_COL;
-const TOOL = { Bash: '#f59e0b', Read: '#3d9dff', Grep: '#5cc8ff', Glob: '#5cc8ff', LS: '#5cc8ff', Edit: '#ff3ddf', MultiEdit: '#ff3ddf', Write: '#d36bd0', NotebookEdit: '#d36bd0',
-  Agent: '#2dd4bf', Task: '#2dd4bf', SendMessage: '#14b8a6', tracker: '#a78bfa', browser: '#4ade80', WebFetch: '#4ade80', WebSearch: '#4ade80', ToolSearch: '#94a3b8', TodoWrite: '#94a3b8', other: '#64748b' };
-const KIND = { movement: '#64748b', mining: '#eab308', building: '#fb923c', crafting: '#f59e0b', combat: '#ef4444', chat: '#c084fc', think: '#ffffff' };
-const MOMC = { burst: '#3ddfff', thrash: '#ff6b4a', stuck: '#fb923c', errors: '#ff5c5c', idle: '#8d97ab' };
-const LABW = 150, PADR = 10, MINIH = 46;
+// FIVE hues, one meaning each: cyan = taken in (reads), magenta = put out (writes, acting), amber = attention / commands / world work, red = failed, green = ok. Everything else is neutral grey.
+const TC = { read: '#3ddfff', write: '#ff3ddf', run: '#ffc446', other: '#8fa0bd' };
+const TOOL = { Bash: TC.run, Read: TC.read, Grep: TC.read, Glob: TC.read, LS: TC.read, Edit: TC.write, MultiEdit: TC.write, Write: TC.write, NotebookEdit: TC.write,
+  Agent: TC.other, Task: TC.other, SendMessage: TC.other, tracker: TC.other, browser: TC.read, WebFetch: TC.read, WebSearch: TC.read, ToolSearch: TC.other, TodoWrite: TC.other, other: TC.other };
+const KIND = { movement: '#8fa0bd', mining: '#ffc446', building: '#ffdf8a', crafting: '#e0a030', combat: '#ff6b6b', chat: '#6b7890', think: '#ffffff' };
+const MOMC = { burst: '#ffc446', thrash: '#ffc446', stuck: '#ff6b6b', errors: '#ff6b6b', idle: '#8d97ab' };
+const LABW = 170, PADR = 12, MINIH = 40;
 const VID = createVideo();
 let IX = null, E = null, S = null, ROWS = [], view = { a: 0, b: 1 }, play = { on: false, speed: 1, t: 0, last: 0 }, hover = null, W = 800, H = 600, dpr = 1;
-let MS = [], EVS = [], DEF = null, sel = null, pins = { A: null, B: null, snapA: null, snapB: null }, tab = 'now', names = [], orbClk = null, restoring = false, pauseAdopt = false, lastSeekMs = 0;
+let START = null, MS = [], EVS = [], DEF = null, sel = null, pins = { A: null, B: null, snapA: null, snapB: null }, tab = 'now', names = [], orbClk = null, restoring = false, pauseAdopt = false, lastSeekMs = 0;
 const nowAbs = () => performance.timeOrigin + performance.now();
 const PW = () => W - LABW - PADR;
 const X = (t) => LABW + (t - view.a) / (view.b - view.a) * PW(), T = (x) => view.a + (x - LABW) / PW() * (view.b - view.a);   // ONE time-to-x mapping for every lane
@@ -35,24 +37,40 @@ const INFO = {
     : { h: 'Tools', p: ['One tick per tool call, at the end of the call that issued it; a faint bar runs to its result. Red, full-height = error.', 'Zoomed out: a density band (height = tool calls per bin, colour = the commonest tool; red caps = errors).'], u: 'Generic tool names only (task tracker = "tracker", browser automation = "browser", anything else = "other").' }),
   intent: () => ({ h: 'Intentions: what it was doing', p: ['Coloured bands = the activity (editing, debugging, running commands ...). Opacity = labeler confidence. The thin strip underneath = progress: green advancing, red stuck, orange backtracking, grey unclear. ▼ on the axis = an activity change.'], u: 'How made: one blind AI activity labeler (an AI model) read a private packet per segment (≤120 s or 15 calls) and returned only enums.' }),
   perceived: () => ({ h: 'Perceived: how it came across', p: ['Each rated 60 s window, from 1 = thrash (frantic churn) to 7 = chill (calm and steady). ● white = log raters (read the action log); ◆ amber = vision raters (saw only orb filmstrips). Dashed = not rated in between.', 'Band below = the log raters\' state: productive, stuck, looping, idle/waiting; hatched = the raters split.'], u: 'How made: blind AI raters (two AI models), medians; owner ratings excluded. Raters under-report "stuck" (see caveats).' }),
-  orb: (r) => { const o = ORB.find((x) => x[0] === r.ch); return { h: 'Orb: ' + o[1], p: [o[4] + '.', 'Row scaled to its session maximum (printed, with its unit: R = orb radii, pu = puff units, au = arbitrary units). Shaded = the agent idle over 60 s, orb at rest.'], u: 'How made: a MODEL of the orb: the orb\'s own animation code (its wave motion and skin physics) run without a screen on this session\'s calls, sampled at 2 samples per second (lab11/timeline-sim.mjs). It is not the embedded orb itself: overlapping colour puffs are added up here but merged in the orb, and the arm\'s slow start-up ramp is not copied. Timing and size agree; do not read it pixel for pixel.' }; },
+  orb: (r) => { const o = ORB.find((x) => x[0] === r.ch); return { h: r.head ? 'Orb response: ' + o[1] + ' (one of 8 channels; click the label to show all)' : 'Orb: ' + o[1], p: [o[4] + '.', 'Row scaled to its session maximum (printed, with its unit: R = orb radii, pu = puff units, au = arbitrary units). Shaded = the agent idle over 60 s, orb at rest.'], u: 'How made: a MODEL of the orb: the orb\'s own animation code (its wave motion and skin physics) run without a screen on this session\'s calls, sampled at 2 samples per second (lab11/timeline-sim.mjs). It is not the embedded orb itself: overlapping colour puffs are added up here but merged in the orb, and the arm\'s slow start-up ramp is not copied. Timing and size agree; do not read it pixel for pixel.' }; },
   mini: () => ({ h: 'Overview', p: ['The whole session: call density (top), activity colours (bottom), candidate moments (ticks). The amber box is the part shown in the lanes: drag it, or click anywhere to jump.'], u: '' }),
 };
+// which lanes are shown: by default 3 (calls, actions, perceived) + ONE collapsed group for the orb channels; a lane with no data is hidden; Details adds the rest (intentions) and opens the group
+let details = false, orbOpen = false;
 function rowsFor(avail) {
-  const tk = S.size_unit === 'tokens', ra = !!S.ratings, ac = !!S.activity;
-  const base = [{ k: 'axis', h: 22, min: 22 }, { k: 'calls', h: 72, min: 44, name: tk ? 'calls' : 'brain calls', sub: tk ? 'tokens: ↑ new in · ↓ out' : 'decisions · action size' },
-    { k: 'tools', h: 44, min: 28, name: S.actions ? 'game actions' : 'tools', sub: S.actions ? 'red = failed' : 'tool calls · red = error' },
-    { k: 'intent', h: ac ? 46 : 22, min: ac ? 34 : 22, name: 'intentions', sub: ac ? 'by an AI labeler · strip = progress' : 'none for this session' },
-    { k: 'perceived', h: ra ? 74 : 22, min: ra ? 58 : 22, name: 'perceived', sub: ra ? 'AI raters, 1 to 7' : 'none for this session' },
-    ...ORB.map(([k, nm, u]) => ({ k: 'orb', ch: k, h: 28, min: 20, name: nm, sub: u }))];
-  const gaps = (base.length - 1) * 3, sum = base.reduce((a, r) => a + r.h, 0), f = Math.max(0.3, Math.min(2.2, (avail - gaps - 6) / sum));
-  let y = 0; for (const r of base) { r.h = Math.round(r.k === 'axis' || (r.k === 'intent' && !ac) || (r.k === 'perceived' && !ra) ? r.h : Math.max(r.min, r.h * f)); r.y = y; y += r.h + (r.k === 'axis' ? 0 : 3); }   // every lane keeps a readable minimum; the canvas may then be taller than the pane only on a very short window
+  const tk = S.size_unit === 'tokens', ra = !!S.ratings, ac = !!S.activity, hasTools = !!((S.actions && S.actions.length) || S.tools.length);
+  const base = [{ k: 'axis', h: 22, min: 22 }, { k: 'calls', h: 64, min: 40 }];
+  if (hasTools) base.push({ k: 'tools', h: 52, min: 32 });
+  if (ac && details) base.push({ k: 'intent', h: 46, min: 34 });
+  if (ra) base.push({ k: 'perceived', h: 68, min: 50 });
+  base.push({ k: 'orb', ch: 'surfE', head: true, h: 32, min: 24 });
+  if (orbOpen) for (const [k] of ORB) base.push({ k: 'orb', ch: k, h: 28, min: 22 });
+  const gaps = (base.length - 1) * 3, f = 1;   // pass 2: the lanes keep their natural height (never shrunk, never clipped): the Details view makes room for them and the centre column scrolls if the window is too short
+  let y = 0; for (const r of base) { r.h = Math.round(r.k === 'axis' ? r.h : Math.max(r.min, r.h * f)); r.y = y; y += r.h + (r.k === 'axis' ? 0 : 3); }   // every lane keeps a readable minimum; the canvas scrolls if they do not all fit
   H = y + 4; return base;
+}
+// the gutter text of a lane: plain words by default, the research names behind Details. key = [colour, word] pairs drawn next to the name (the per-lane legend)
+function laneMeta(r) {
+  const tk = S.size_unit === 'tokens', pl = !!S.actions;
+  if (r.k === 'calls') return details ? { name: tk ? 'calls' : 'brain calls', sub: tk ? 'tokens: \u2191 new in \u00b7 \u2193 out' : 'decisions \u00b7 action size', key: [] }
+    : { name: tk ? 'Thinking' : 'Decisions', key: tk ? [[COL.read, 'read in'], [COL.write, 'written out']] : [[COL.write, 'one decision each']] };
+  if (r.k === 'tools') return details ? { name: pl ? 'game actions' : 'tools', sub: pl ? 'red = failed' : 'tool calls \u00b7 red = error', key: [] }
+    : pl ? { name: 'Actions', key: [[KIND.movement, 'moving'], [KIND.mining, 'mining, building'], [COL.err, 'failed']] } : { name: 'Tool use', key: [[TC.read, 'reading'], [TC.write, 'editing'], [TC.run, 'commands'], [COL.err, 'failed']] };
+  if (r.k === 'intent') return { name: details ? 'intentions' : 'What it was doing', sub: 'by an AI labeler \u00b7 strip = progress', key: [] };
+  if (r.k === 'perceived') return { name: details ? 'perceived' : 'How it came across', sub: details ? 'AI raters, 1 to 7' : 'AI raters: calm \u2194 frantic', key: [] };
+  const o = ORB.find((x) => x[0] === r.ch);
+  if (r.head) return { name: (orbOpen ? '\u25BE ' : '\u25B8 ') + 'Orb response', sub: orbOpen ? 'the 8 orb channels (click to fold)' : 'skin motion \u00b7 click for all 8', key: [] };
+  return { name: o[1], sub: o[2], key: [] };
 }
 
 // ---------- data ----------
 let loadSeq = 0;
-async function load(id, h = null) {
+async function load(id, h = null, auto = false) {
   const mine = ++loadSeq; const E1 = IX.sessions.find((s) => s.id === id), S1 = C.prep(await (await fetch(`timeline-data/${id}.json`)).json());
   if (mine !== loadSeq) return;   // threshold tl3 #6: a faster later pick wins; an older fetch finishing last never overwrites the session on screen
   E = E1; S = S1;
@@ -60,18 +78,22 @@ async function load(id, h = null) {
   $('lane').textContent = C.sessionLabel(E).short + (S.clock.est_timing ? ' · est. timing' : '');   // screen-reader / test hook: the honest session class
   $('timingbadge').textContent = S.clock.est_timing ? 'estimated timing' : 'measured timing';
   const gb = $('gapbadge'); gb.hidden = !(S.clock.gaps_removed_s > 0); if (!gb.hidden) { gb.textContent = `${S.clock.gaps_capped} pauses > ${Math.round(S.clock.gap_cap_s / 60)} min cut to ${Math.round(S.clock.gap_cap_s / 60)} min (${fmtDur(S.clock.gaps_removed_s)} removed)`; gb.title = 'The trace extractor shortened every pause longer than 15 minutes to 15 minutes, so the clock shows less elapsed time than really passed. Real elapsed time: about ' + fmtDur(S.hi - S.lo + S.clock.gaps_removed_s) + '.'; }
-  view = { a: DEF.a, b: DEF.b }; play.t = DEF.t;
+  view = { a: DEF.a, b: DEF.b }; play.t = DEF.t; const linked = !!(h && h.s === id); START = linked ? null : ST.openingFor(S); OPEN = START && START.beats ? START : null; narrKey = '';
+  if (START) { play.t = START.t; view = C.clampView({ a: START.t - 20, b: START.t + 100 }, S.lo, S.hi); }   // the opening: a few seconds before the densest real mining / building stretch (ST.bestMoment); no moment = the computed interesting window
+  if (!linked) auto = true;   // no deep link: the session opens playing (muted)
+  tourStop(); if (auto) setPlayUi(true); else setPlayUi(false);
   if (h && h.s === id) { if (h.z) { const c = h.v != null ? h.v + h.z / 2 : h.t != null ? h.t : (DEF.a + DEF.b) / 2; view = C.clampView({ a: c - h.z / 2, b: c + h.z / 2 }, S.lo, S.hi); }
     if (h.t != null) play.t = Math.max(S.lo, Math.min(S.hi, h.t)); pins.A = h.A; pins.B = h.B; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); }
   $('scrub').max = F.scrubMax(S.hi - S.lo);
   pinsPending = pins.A != null || pins.B != null; restoring = false;
   SV.attach(id);   // the orb scrub video (timeline-scrubvid.js): no video for this session = the checkpoint scrub mode
   VID.attach(S);   // gameplay video beside the orb (timeline-video.js), sessions with a `video` in their bundle only
-  layout(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
+  $('hooktxt').textContent = ST.hookFor(E); capHost(); orbSize(); renderCards(); renderMomentsStrip(); lastCap = null; showCap(null); nowKey = '';
+  layout(); orbSize(); stripFit(); legend(); orbLoad(); renderPanel(); draw(); hashNow();   // forensic tl3 #3: the address bar is a shareable link from the first paint (the default moment), not only after a first click
 }
 
 // ---------- orb (postMessage sync) ----------
-let orbReady = false, pinsPending = false;
+let orbReady = false, pinsPending = false, badSince = 0;
 function orbLoad(t = play.t) {   // a fresh orb page: no state from what was shown before; it fast-forwards to `from` itself (replay.js)
   orbReady = false; orbClk = null; lastSeekMs = performance.now(); $('orb').style.visibility = 'hidden'; setSync();   // hidden until the embed has loaded and its overlays are off: no flash of its own text
   $('orb').src = `index.html?v2=1&replay=${encodeURIComponent(S.replay)}&sync=1&from=${t.toFixed(2)}&len=1000000&speed=${play.speed}&playing=${play.on ? 1 : 0}`;
@@ -100,7 +122,7 @@ window.addEventListener('message', (ev) => { if (ev.origin !== location.origin |
   setSync(); });
 function setSync() {
   svUpdate();
-  const el = $('sync'); if (!orbReady || !orbClk) { el.className = 'off'; el.innerHTML = '<i></i>orb: loading the replay'; return; }
+  const el = $('sync'); if (!orbReady || !orbClk) { el.className = 'off'; el.innerHTML = '<i></i>orb: loading the replay'; $('syncdetail').textContent = 'orb: loading the replay'; return; }
   const v = verdict(), c = orbClk, b = c.built;
   // how the orb got to this state, in plain words: a saved state is fetched and stepped on (exact), or the previous state was stepped on (exact); only a missing saved-state file ever gives "approximate"
   const how = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
@@ -109,12 +131,16 @@ function setSync() {
   const scrubbing = SC.dragging && !restoring, svOn = scrubbing && SV.shown, msg = scrubbing ? (svOn ? scrubVideoStatus(play.t, SV.meta) : C.scrubStatus(play.t, c.scrub ? c.scrub.ckT : null)) : restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
   $('orbwrap').classList.toggle('busy', !!c.settling && !scrubbing);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
   el.className = (v.ok || scrubbing) && !restoring ? 'ok' : 'off'; el.title = how + ' · the orb\'s clock is its engine\'s simulated time, compensated for the age of the reading';
-  if (scrubbing) { el.innerHTML = `<i></i>${msg}${!svOn && c.scrub ? ` · restored in ${c.scrub.ms} ms` : ''}`; return; }
-  el.innerHTML = `<i></i>${msg} · Δ ${v.d == null ? '?' : (v.d >= 0 ? '+' : '') + v.d.toFixed(1)} s · ${play.on ? play.speed + '× playing' : 'paused (orb frozen at its exact state)'}${slow ? '<br><span class="note" style="color:#ffd27a">' + slow + '</span>' : ''}${how && !c.settling ? '<br><span class="note">' + how + '</span>' : ''}`;
+  if (scrubbing) { el.innerHTML = `<i></i>${msg}${!svOn && c.scrub ? ` · restored in ${c.scrub.ms} ms` : ''}`; el.title = msg; $('syncdetail').textContent = msg; return; }
+  badSince = (v.ok || scrubbing) && !restoring ? 0 : badSince || performance.now(); document.body.classList.toggle('warn', !!badSince && performance.now() - badSince > 6000);   // the status lines under the panes show by themselves only when something has been wrong for 6 s
+  const line = `${msg} · Δ ${v.d == null ? '?' : (v.d >= 0 ? '+' : '') + v.d.toFixed(1)} s · ${play.on ? play.speed + '× playing' : 'paused (orb frozen at its exact state)'}`;
+  el.innerHTML = '<i></i>' + line; el.title = line + (how ? ' · ' + how : '');   // the footer under the orb stays ONE honest line; the long provenance (how the state was built) is in the Details drawer
+  $('syncdetail').innerHTML = `${esc(line)}${slow ? '<br><span style="color:#ffd27a">' + esc(slow) + '</span>' : ''}${how && !c.settling ? '<br>' + esc(how) : ''}`;
 }
 const svUpdate = () => SV.update({ dragging: SC.dragging && !restoring, orbSynced: !!(orbReady && orbClk && !orbClk.settling && verdict().ok), t: play.t });   // dragging: the video frame at the playhead; after release it holds until the live orb is exactly synced
 let seekTimer = 0, seekPend = false;   // seekPend: a debounced seek is about to be sent, so the orb's (old) reading is not a reason for an automatic re-seek
 function seek(t, recentre = true, scrub = false) {
+  if (tour && !internal) tourStop();
   play.t = Math.max(S.lo, Math.min(S.hi, t));
   if (recentre && (play.t < view.a || play.t > view.b)) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp / 2, b: play.t + sp / 2 }, S.lo, S.hi); }
   if (scrub) { clearTimeout(seekTimer); seekPend = false; SC.move(play.t, performance.now()); draw(); setSync(); return; }
@@ -130,49 +156,67 @@ function waitOrb(t, ms = 30000) {   // a seek is a fetch + restore + a few secon
 
 // ---------- layout ----------
 function layout() {
-  dpr = window.devicePixelRatio || 1; const wrap = $('cvwrap'); W = Math.max(500, wrap.clientWidth); ROWS = rowsFor(wrap.clientHeight);
+  dpr = window.devicePixelRatio || 1; const wrap = $('cvwrap'); W = Math.max(500, wrap.clientWidth); ROWS = rowsFor(0); document.documentElement.style.setProperty('--lanesh', (MINIH + H + 4) + 'px');
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
   mini.width = Math.round(W * dpr); mini.height = Math.round(MINIH * dpr); mini.style.width = W + 'px'; mini.style.height = MINIH + 'px';
 }
-function orbSize() { const mh = document.querySelector('main').clientHeight, w = window.innerWidth, s = Math.round(Math.max(240, Math.min(w < 1300 ? 260 : 320, mh * 0.38))); document.documentElement.style.setProperty('--orb', s + 'px'); }
+// the HERO STAGE (pass 2): everything below the stage (narration, live strip, transport, moments, and in Details the lanes at their full height) is measured, and the stage takes the rest of the window,
+// so nothing is ever clipped. The orb is a square of the stage height; beside it the video (16:9) or, without video, the live feed. Shrunk only when the width cannot hold them.
+const FEEDW = 360, GAPW = 18;
+function orbSize() { orbSize1(); orbSize1(); }   // twice: the narration's height depends on the width the first pass sets
+function orbSize1() {
+  const Hh = window.innerHeight, Wd = window.innerWidth - (details ? (window.innerWidth < 1300 ? 340 : 380) : 0), hasV = !document.body.classList.contains('novideo'), foot = details ? 24 : 0;
+  const h = (id) => { const e = $(id) || document.querySelector(id); return e && e.offsetParent !== null ? e.offsetHeight : 0; };
+  const below = h('narr') + 10 + h('striprow') + 8 + h('ctl') + h('moments') + 6 + (details ? parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lanesh')) + 4 : 0), top = document.querySelector('header').offsetHeight + 4;
+  let sh = Math.max(230, Math.min(760, Hh - top - below - 8)), side = sh - 4 - foot;
+  const VF = 0.74, need = (sd) => (hasV ? sd * (1 + VF * 16 / 9) + GAPW : sd + GAPW + FEEDW);   // the orb is the hero: a square of the stage height; the video beside it is 74 % as tall (16:9)
+  if (need(side) + 36 > Wd) { side = Math.floor((Wd - 36 - GAPW - (hasV ? 0 : FEEDW)) / (hasV ? 1 + VF * 16 / 9 : 1)); sh = side + 4 + foot; }
+  const root = document.documentElement.style; root.setProperty('--stageh', sh + 'px'); root.setProperty('--vidh', Math.round(side * VF) + 'px'); root.setProperty('--stagew', Math.min(Wd - 36, Math.max(hasV ? 0 : 900, Math.round(need(side)))) + 'px');
+}
 
 // ---------- drawing ----------
-function fitText(ctx, txt, maxW, size, weight = '') { let s = size; ctx.font = `${weight} ${s}px system-ui`; while (s > 8 && ctx.measureText(txt).width > maxW) { s -= 0.5; ctx.font = `${weight} ${s}px system-ui`; } return ctx.measureText(txt).width <= maxW; }   // shrinks, never truncates
+function fitText(ctx, txt, maxW, size, weight = '') { let s = size; ctx.font = `${weight} ${s}px system-ui`; while (s > 11 && ctx.measureText(txt).width > maxW) { s -= 0.5; ctx.font = `${weight} ${s}px system-ui`; } return ctx.measureText(txt).width <= maxW; }   // shrinks to the 11 px floor, never below
 function rowLabel(r) {
   if (r.k === 'axis') return;
-  const two = r.h >= 28;
-  // orb rows: the scale text (max + unit) is the right-hand half of the name line on a short row, the third line on a tall one; the name shrinks to the room that is left (no overprint)
-  let rt = null; if (r.k === 'orb') { const m = S.chMax[r.ch], zw = C.zeroWhy(S, r.ch); rt = r.ch === 'ctx' && S.size_unit !== 'tokens' ? 'n/a (play)' : m.zero ? (zw ? (r.h >= 36 ? 'always 0: ' + zw : 'no ' + (r.ch === 'dyeR' ? 'reads' : 'writes')) : 'always 0') : r.ch === 'aspect' ? `${(+m.lo).toFixed(2)}–${(+m.hi).toFixed(2)}` : 'max ' + (r.ch === 'ctx' ? kfmt(m.hi) : (+m.hi).toPrecision(2)) + (C.ORB_UNIT[r.ch] ? ' ' + C.ORB_UNIT[r.ch] : ''); }
-  const tall = r.k === 'orb' && r.h >= 36; let nameW = LABW - 26; if (rt && !tall) { cx.font = '10px system-ui'; nameW = LABW - 26 - cx.measureText(rt).width - 6; }
-  cx.fillStyle = COL.text; fitText(cx, r.name, nameW, 12, '600'); cx.fillText(r.name, 8, r.y + (two || (rt && !tall) ? 12 : r.h / 2 + 4));
-  if (two && r.sub) { cx.fillStyle = COL.dim; fitText(cx, r.sub, LABW - 26, 10.5); cx.fillText(r.sub, 8, r.y + 24); }
-  if (rt) { cx.fillStyle = COL.dim; cx.font = '10px system-ui'; if (tall) cx.fillText(rt, 8, Math.min(r.y + 35, r.y + r.h - 2)); else { cx.textAlign = 'right'; cx.fillText(rt, LABW - 22, r.y + 12); cx.textAlign = 'left'; } }
-  if (r.k === 'perceived' && r.Y && S.ratings) { cx.fillStyle = COL.dim; cx.font = '9.5px system-ui'; cx.textAlign = 'right'; const roomy = r.h >= 52; cx.fillText(roomy ? '7 chill' : '7', LABW - 20, r.Y(7) + 3); if (roomy) cx.fillText('4', LABW - 20, r.Y(4) + 3); cx.fillText(roomy ? '1 thrash' : '1', LABW - 20, r.Y(1) + 3); cx.textAlign = 'left'; }
-  if (r.k !== 'axis') { cx.strokeStyle = '#3a4560'; cx.fillStyle = '#9fb0cc'; cx.lineWidth = 1; cx.beginPath(); cx.arc(LABW - 11, r.y + 10, 6, 0, 7); cx.stroke(); cx.font = 'italic 600 9px Georgia,serif'; cx.textAlign = 'center'; cx.fillText('i', LABW - 11, r.y + 13); cx.textAlign = 'left'; }
+  const m = laneMeta(r), maxW = LABW - 30, compact = r.h < 36, head = !!r.head, small = r.k === 'orb' && !head;
+  let rt = null; if (details && small && compact) { const zw = C.zeroWhy(S, r.ch), mx0 = S.chMax[r.ch]; rt = r.ch === 'ctx' && S.size_unit !== 'tokens' ? 'n/a (play)' : mx0.zero ? (zw ? 'no ' + (r.ch === 'dyeR' ? 'reads' : 'writes') : 'always 0') : r.ch === 'aspect' ? `${(+mx0.lo).toFixed(2)}\u2013${(+mx0.hi).toFixed(2)}` : 'max ' + (r.ch === 'ctx' ? kfmt(mx0.hi) : (+mx0.hi).toPrecision(2)) + (C.ORB_UNIT[r.ch] ? ' ' + C.ORB_UNIT[r.ch] : ''); }   // Details: a short orb row prints its scale (max + unit) on the name line, right-aligned; the name shrinks to the room that is left
+  cx.font = '11px system-ui'; const rtw = rt ? cx.measureText(rt).width + 8 : 0;
+  cx.fillStyle = COL.text; fitText(cx, m.name, maxW - rtw, small ? 12 : 13, '600'); cx.fillText(m.name, 8, r.y + (compact ? r.h / 2 + 4 : 16));
+  if (rt) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.textAlign = 'right'; cx.fillText(rt, LABW - 26, r.y + r.h / 2 + 4); cx.textAlign = 'left'; }
+  let line = r.y + 31;   // the second line: the research subtitle (Details) or the per-lane key (plain mode); the other one goes below it when the lane is tall enough
+  const sub = (txt) => { cx.fillStyle = COL.dim; fitText(cx, txt, maxW, 11); cx.fillText(txt, 8, line); line += 13; };
+  const key = () => { let x = 8; cx.font = '11px system-ui'; for (const [c, w] of m.key) { const tw = cx.measureText(w).width; if (x > 8 && x + 12 + tw > LABW - 20) { x = 8; line += 13; } if (line > r.y + r.h - 2) return; cx.fillStyle = c; cx.fillRect(x, line - 8, 8, 8); cx.fillStyle = COL.dim; cx.fillText(w, x + 12, line); x += 12 + tw + 9; } line += 13; };
+  if (!compact) { if (details) { if (m.sub) sub(m.sub); if (m.key.length) key(); } else if (m.key.length) key(); else if (m.sub) sub(m.sub); }
+  if (r.k === 'perceived' && r.Y && S.ratings) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.textAlign = 'right'; const roomy = r.h >= 56; if (roomy) { cx.fillText('7 calm', LABW - 6, r.Y(7) + 4); cx.fillText('1 frantic', LABW - 6, r.Y(1) + 4); } cx.textAlign = 'left'; }
+  if (r.h >= 24) { cx.strokeStyle = '#4a5878'; cx.fillStyle = '#b4c0d8'; cx.lineWidth = 1; cx.beginPath(); cx.arc(LABW - 12, r.y + 12, 7, 0, 7); cx.stroke(); cx.font = 'italic 600 11px Georgia,serif'; cx.textAlign = 'center'; cx.fillText('i', LABW - 12, r.y + 16); cx.textAlign = 'left'; }
 }
 function draw() {
   if (!S) return; tags = []; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, H);
-  for (const r of ROWS) if (r.k !== 'axis') { cx.fillStyle = COL.row; cx.fillRect(LABW, r.y, PW(), r.h); }
+  const nowMs = performance.now(); for (const r of ROWS) if (r.k !== 'axis') { cx.fillStyle = COL.row; cx.fillRect(LABW, r.y, PW(), r.h); const pl = pulseOf(r, nowMs); if (pl > 0) { cx.fillStyle = `rgba(255,196,70,${(pl * 0.16).toFixed(3)})`; cx.fillRect(LABW, r.y, PW(), r.h); } }
   cx.save(); cx.beginPath(); cx.rect(LABW, 0, PW(), H); cx.clip();
   if (sel) { cx.fillStyle = 'rgba(255,196,70,.10)'; cx.fillRect(X(sel[0]), 0, X(sel[1]) - X(sel[0]), H); cx.strokeStyle = 'rgba(255,196,70,.5)'; cx.strokeRect(X(sel[0]) + 0.5, 0.5, X(sel[1]) - X(sel[0]) - 1, H - 1); }
-  for (const r of ROWS) { if (r.k === 'axis') axis(r); else if (r.k === 'calls') calls(r); else if (r.k === 'tools') (S.actions ? actions(r) : tools(r)); else if (r.k === 'intent') intent(r); else if (r.k === 'perceived') perceived(r); else orbRow(r); }
+  for (const r of ROWS) { if (r.k === 'axis') axis(r); else if (r.k === 'calls') calls(r); else if (r.k === 'tools') (S.actions ? actions(r) : tools(r)); else if (r.k === 'intent') intent(r); else if (r.k === 'perceived') perceived(r); else if (!(r.head && orbOpen)) orbRow(r); }
   transitions(); cutsAndNames();
   for (const [k, c] of [['A', '#7dd3fc'], ['B', '#f0abfc']]) if (pins[k] != null && pins[k] >= view.a && pins[k] <= view.b) { const x = X(pins[k]); cx.strokeStyle = c; cx.setLineDash([3, 3]); cx.beginPath(); cx.moveTo(x, 12); cx.lineTo(x, H); cx.stroke(); cx.setLineDash([]); cx.fillStyle = c; cx.font = '700 11px system-ui'; cx.fillText(k, x + 3, ROWS[0].h + 11); }
   if (hover != null) { const hx = X(hover); cx.strokeStyle = 'rgba(255,255,255,.35)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(hx, ROWS[0].h); cx.lineTo(hx, H); cx.stroke(); }
   cx.restore();
-  cx.fillStyle = COL.bg; cx.fillRect(0, 0, LABW, H); for (const r of ROWS) rowLabel(r);
-  cx.fillStyle = COL.dim; cx.font = '10px system-ui'; fitText(cx, S.lo > 1 ? 'trace time' : 'time since first call', LABW - 14, 10); cx.fillText(S.lo > 1 ? 'trace time' : 'time since first call', 8, 14);
+  cx.fillStyle = COL.bg; cx.fillRect(0, 0, LABW, H); for (const r of ROWS) { rowLabel(r); const pl = pulseOf(r, nowMs); if (pl > 0) { cx.fillStyle = `rgba(255,196,70,${(pl * 0.9).toFixed(3)})`; cx.fillRect(0, r.y, 4, r.h); } }
+  cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.fillText(S.lo > 1 ? 'trace time' : 'time since first call', 8, 15);
   { const px = X(play.t); cx.save(); cx.beginPath(); cx.rect(LABW - 2, 0, PW() + 2 + PADR, H); cx.clip();   // the playhead is drawn AFTER the gutter; its clip starts just right of the (i) icons, so it never strikes through one
     cx.strokeStyle = COL.acc; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(px, 4); cx.lineTo(px, H); cx.stroke(); cx.fillStyle = COL.acc; cx.beginPath(); cx.moveTo(px - 5, 0); cx.lineTo(px + 5, 0); cx.lineTo(px, 7); cx.fill(); cx.restore(); }
   cx.save(); cx.beginPath(); cx.rect(LABW, 0, PW(), H); cx.clip(); drawTags(); cx.restore();   // the lane tags sit on top of the playhead (collision tl3 #2)
-  drawMini(); clock();
+  drawMini(); drawStrip(); clock();
   $('scrub').value = F.tToScrub(play.t, S.lo, S.hi);
   if (tab === 'now') renderNow();
 }
-function clock() { $('clock').textContent = `▶ ${fmt(play.t)} · viewing ${fmt(view.a)}–${fmt(view.b)} (${fmtDur(view.b - view.a)} of ${fmt(S.hi - S.lo)})`; }
+function clock() { const long = S.lo > 1 ? `${fmt(play.t)} (trace time)` : `${fmt(play.t)} / ${fmt(S.hi - S.lo)}`; $('clock').textContent = long; $('clock').title = `playhead ${fmt(play.t)} \u00b7 viewing ${fmt(view.a)}\u2013${fmt(view.b)} (${fmtDur(view.b - view.a)} of ${fmt(S.hi - S.lo)})`; momentsCur(); }
+// a real event pulses the lane it belongs to (timeline-story.js eventsBetween): amber, 0.9 s, only while playing. The orb rows pulse on a model call (the only thing that drives the orb).
+const pulses = {};
+function pulseLane(lane) { pulses[lane] = performance.now(); if (lane === 'calls') pulses.orb = pulses.calls; }
+function pulseOf(r, now) { if (!play.on) return 0; const k = r.k === 'tools' ? (S.actions ? 'actions' : 'tools') : r.k, t0 = pulses[k]; if (t0 == null) return 0; const a = 1 - (now - t0) / 900; return a > 0 ? a : 0; }
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 57600];
 function axis(r) {
-  const span = view.b - view.a, phx = X(play.t); cx.font = '10px ui-monospace,Menlo,monospace'; const lw = cx.measureText('00:00:00').width + 14, st = STEPS.find((s) => PW() / (span / s) >= lw) || 57600;
+  const span = view.b - view.a, phx = X(play.t); cx.font = '11px ui-monospace,Menlo,monospace'; const lw = cx.measureText('00:00:00').width + 14, st = STEPS.find((s) => PW() / (span / s) >= lw) || 57600;
   cx.textAlign = 'center';
   for (let t = Math.ceil(view.a / st) * st; t <= view.b + 1e-6; t += st) { const x = X(t); cx.strokeStyle = COL.grid; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x, r.h - 4); cx.lineTo(x, H); cx.stroke(); if (x > LABW + lw / 2 - 4 && x < W - PADR - lw / 2 + 4 && Math.abs(x - phx) > lw / 2 + 4) { cx.fillStyle = COL.dim; cx.fillText(fmt(t), x, 14); } }   // a tick label the playhead would strike through is left out (its time is in the clock)
   cx.textAlign = 'left';
@@ -180,13 +224,13 @@ function axis(r) {
   const sp = S.orb.spans; cx.fillStyle = 'rgba(255,255,255,.035)'; let prev = S.lo; for (const s of sp) { if (s.t0 > prev + 1) cx.fillRect(X(prev), r.h, X(s.t0) - X(prev), H); prev = s.t0 + s.n / S.orb.hz; } if (S.hi > prev + 1) cx.fillRect(X(prev), r.h, X(S.hi) - X(prev), H);
 }
 function transitions() {   // ▼ on the axis + a faint line through intentions / perceived at each activity or state change
-  const r0 = ROWS[0], ri = ROWS.find((r) => r.k === 'intent'), rp = ROWS.find((r) => r.k === 'perceived'); let lastX = -1e9;
+  const r0 = ROWS[0], ri = ROWS.find((r) => r.k === 'intent') || ROWS.find((r) => r.k === 'perceived'), rp = ROWS.find((r) => r.k === 'perceived') || ri; let lastX = -1e9;
   for (const tr of S.transitions) { if (tr.t < view.a || tr.t > view.b) continue; const x = X(tr.t); if (x - lastX < 4) continue; lastX = x;
     cx.fillStyle = tr.lane === 'perceived' ? '#ffd27a' : COL.trans; cx.beginPath(); cx.moveTo(x - 4, r0.h - 7); cx.lineTo(x + 4, r0.h - 7); cx.lineTo(x, r0.h - 1); cx.fill();
-    if (tr.lane !== 'brain') { cx.strokeStyle = 'rgba(232,237,247,.45)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + 0.5, ri.y); cx.lineTo(x + 0.5, rp.y + rp.h); cx.stroke(); } }
+    if (tr.lane !== 'brain' && ri) { cx.strokeStyle = 'rgba(232,237,247,.45)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(x + 0.5, ri.y); cx.lineTo(x + 0.5, rp.y + rp.h); cx.stroke(); } }
 }
 function cutsAndNames() {   // compressed pauses (a break mark on the axis) and the named ranges
-  const r0 = ROWS[0]; cx.font = '10px system-ui';
+  const r0 = ROWS[0]; cx.font = '11px system-ui';
   for (const c of S.cuts) { if (c.t1 < view.a || c.t0 > view.b) continue; const x0 = Math.max(LABW, X(c.t0)), x1 = Math.min(W - PADR, X(c.t1)); cx.fillStyle = 'rgba(255,255,255,.05)'; cx.fillRect(x0, r0.h, Math.max(1, x1 - x0), H);
     const xm = (x0 + x1) / 2; cx.strokeStyle = '#ffb46b'; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(xm - 3, r0.h - 10); cx.lineTo(xm + 1, r0.h - 6); cx.lineTo(xm - 1, r0.h - 6); cx.lineTo(xm + 3, r0.h - 2); cx.stroke(); }
   for (const nm of names) { if (nm.t1 < view.a || nm.t0 > view.b) continue; const x0 = X(nm.t0), x1 = X(nm.t1), w = Math.max(2, x1 - x0); cx.fillStyle = 'rgba(125,211,252,.10)'; cx.fillRect(x0, r0.h, w, H); cx.strokeStyle = '#7dd3fc'; cx.lineWidth = 1; cx.strokeRect(x0 + 0.5, r0.h + 0.5, w - 1, 12);
@@ -212,7 +256,7 @@ function calls(r) {
 }
 let tags = [];   // lane tags are drawn AFTER the playhead (draw()), so the playhead never strikes through them
 function label(r, txt) { tags.push([r, txt]); }
-function drawTags() { cx.font = '10px system-ui'; for (const [r, txt] of tags) { const w = cx.measureText(txt).width; cx.fillStyle = 'rgba(10,12,18,.85)'; cx.fillRect(W - PADR - w - 8, r.y + 1, w + 6, 13); cx.fillStyle = COL.dim; cx.fillText(txt, W - PADR - w - 5, r.y + 11); } tags = []; }
+function drawTags() { if (!details) { tags = []; return; } cx.font = '11px system-ui'; for (const [r, txt] of tags) { const w = cx.measureText(txt).width; cx.fillStyle = 'rgba(10,12,18,.85)'; cx.fillRect(W - PADR - w - 8, r.y + 1, w + 6, 14); cx.fillStyle = COL.dim; cx.fillText(txt, W - PADR - w - 5, r.y + 12); } tags = []; }   // the research scale notes (units, bin sizes, maxima) show in Details only
 function tools(r) {
   const y0 = r.y + 3, h = r.h - 6, pw = PW(), vis = S.tools.filter((e) => e.t >= view.a - 1 && e.t <= view.b), BIN = 3, nb = Math.max(1, Math.floor(pw / BIN));
   if (vis.length > nb / 5) {   // LOD: density band
@@ -221,7 +265,7 @@ function tools(r) {
       if (b.err[i]) { cx.fillStyle = COL.err; cx.fillRect(xa, y0, ww, 5); } }
     label(r, `density per ${BIN} px · colour = commonest tool · max ${m}`); return;
   }
-  cx.font = '10px ui-monospace,Menlo,monospace'; let labEnd = -1e9;
+  cx.font = '11px ui-monospace,Menlo,monospace'; let labEnd = -1e9;
   // meridian tl3 #2: ticks at the same instant (a parallel batch, or one call's tools: 44 % of all ticks share a timestamp) are no longer drawn on top of each other: they are STACKED as equal segments of one tick, the label counts them (x3), and an error in the group makes it the red full-height tick
   for (let i = 0; i < vis.length;) { let j = i + 1; const x = X(vis[i].t); while (j < vis.length && X(vis[j].t) - x < 1.5) j++; const g = vis.slice(i, j), n = g.length; i = j; const e = g[0];
     for (const q of g) if (q.t_end && X(q.t_end) - x > 2) { cx.fillStyle = (TOOL[q.name] || COL.dim) + '40'; cx.fillRect(x, y0 + h * 0.3, X(q.t_end) - x, h * 0.25); }
@@ -237,7 +281,7 @@ function actions(r) {
     if (e.evidence === 'task_ok' || e.evidence === 'task_fail') { cx.fillStyle = e.evidence === 'task_ok' ? '#4ade80' : COL.err; cx.beginPath(); cx.arc(x, y0 + 3, 3, 0, 7); cx.fill(); } }
 }
 function intent(r) {
-  if (!S.activity) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.fillText(S.actions ? 'no activity labels for live play: the game-actions lane above is the action record' : 'no activity labels for this session', LABW + 8, r.y + r.h / 2 + 4); return; }
+  if (!S.activity) { cx.fillStyle = COL.dim; cx.font = '12px system-ui'; cx.fillText(S.actions ? 'no activity labels for live play: the game-actions lane above is the action record' : 'no activity labels for this session', LABW + 8, r.y + r.h / 2 + 4); return; }
   const bh = r.h - 12;
   for (const s of S.activity) { if (s.t1 < view.a || s.t0 > view.b) continue; const x0 = X(s.t0), w = Math.max(1, X(s.t1) - x0); cx.fillStyle = ACT[s.activity] || COL.dim; cx.globalAlpha = 0.35 + 0.55 * s.confidence; cx.fillRect(x0, r.y + 2, w, bh); cx.globalAlpha = 1;
     cx.fillStyle = PROG[s.progress]; cx.fillRect(x0, r.y + r.h - 8, w, 6);
@@ -247,12 +291,12 @@ function intent(r) {
 let hatch = null;
 function perceived(r) {
   if (!S.ratings) { cx.fillStyle = COL.dim; cx.font = '11px system-ui'; cx.fillText('no outside ratings for this session', LABW + 8, r.y + r.h / 2 + 4); return; }
-  const bandH = 11, y0 = r.y + 18, ph = r.h - bandH - 26, Y = (v) => y0 + ph - (v - 1) / 6 * ph;
+  const bandH = 14, y0 = r.y + 18, ph = r.h - bandH - 28, Y = (v) => y0 + ph - (v - 1) / 6 * ph;
   cx.strokeStyle = COL.grid; cx.lineWidth = 1; for (const v of [1, 4, 7]) { cx.beginPath(); cx.moveTo(LABW, Y(v) + 0.5); cx.lineTo(W, Y(v) + 0.5); cx.stroke(); }
   if (!hatch) { const p = document.createElement('canvas'); p.width = p.height = 6; const g = p.getContext('2d'); g.fillStyle = STATE.split; g.fillRect(0, 0, 6, 6); g.strokeStyle = '#e8d38a'; g.beginPath(); g.moveTo(0, 6); g.lineTo(6, 0); g.stroke(); hatch = cx.createPattern(p, 'repeat'); }
   const by = r.y + r.h - bandH - 2;
   for (const w of S.ratings) { if (!w.log || w.t1 < view.a || w.t0 > view.b) continue; const x0 = X(w.t0), ww = Math.max(2, X(w.t1) - x0); cx.fillStyle = w.log.state === 'split' ? hatch : STATE[w.log.state]; cx.fillRect(x0, by, ww, bandH);
-    const nm = human(w.log.state === 'idle_waiting' ? 'idle' : w.log.state); cx.font = '9.5px system-ui'; const tw = cx.measureText(nm).width; if (tw + 6 < ww) { if (w.log.state === 'split') { cx.fillStyle = 'rgba(8,10,16,.82)'; cx.fillRect(x0 + 1, by + 1, tw + 5, bandH - 2); cx.fillStyle = '#fff'; } else cx.fillStyle = C.inkFor(STATE[w.log.state]); cx.fillText(nm, x0 + 3, by + 9); } }   // ink chosen per band colour: every name is >= 4.5:1
+    const nm = human(w.log.state === 'idle_waiting' ? 'idle' : w.log.state); cx.font = '11px system-ui'; const tw = cx.measureText(nm).width; if (tw + 6 < ww) { if (w.log.state === 'split') { cx.fillStyle = 'rgba(8,10,16,.82)'; cx.fillRect(x0 + 1, by + 1, tw + 5, bandH - 2); cx.fillStyle = '#fff'; } else cx.fillStyle = C.inkFor(STATE[w.log.state]); cx.fillText(nm, x0 + 3, by + 11); } }   // ink chosen per band colour: every name is >= 4.5:1
   const trace = (g, col, shape) => { const ws = S.ratings.filter((w) => w[g] && w[g].thrash_chill != null); cx.strokeStyle = col; cx.fillStyle = col;
     for (let i = 0; i < ws.length; i++) { const w = ws[i], y = Y(w[g].thrash_chill), x0 = X(w.t0), x1 = X(w.t1); cx.lineWidth = 2.5; cx.setLineDash([]); cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke();
       const nx = ws[i + 1]; if (nx) { const y2 = Y(nx[g].thrash_chill); cx.lineWidth = 1; if (Math.abs(nx.t0 - w.t1) < 1) { cx.beginPath(); cx.moveTo(x1, y); cx.lineTo(x1, y2); cx.stroke(); } else { cx.setLineDash([2, 4]); cx.globalAlpha = 0.5; cx.beginPath(); cx.moveTo(x1, y); cx.lineTo(X(nx.t0), y2); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1; } }
@@ -276,13 +320,13 @@ function orbRow(r) {
   cx.setLineDash([]);
 }
 function drawMini() {
-  mx.setTransform(dpr, 0, 0, dpr, 0, 0); mx.fillStyle = '#080a10'; mx.fillRect(0, 0, W, MINIH); const pw = PW(), XM = (t) => LABW + (t - S.lo) / (S.hi - S.lo) * pw;
-  mx.fillStyle = COL.text; mx.font = '600 11.5px system-ui'; mx.fillText('overview', 8, 16); mx.fillStyle = COL.dim; mx.font = '10px system-ui'; mx.fillText('whole session · drag box', 8, 30);
-  mx.fillStyle = '#0e1219'; mx.fillRect(LABW, 2, pw, MINIH - 4);
+  mx.setTransform(dpr, 0, 0, dpr, 0, 0); mx.fillStyle = COL.bg; mx.fillRect(0, 0, W, MINIH); const pw = PW(), XM = (t) => LABW + (t - S.lo) / (S.hi - S.lo) * pw, base = MINIH - 12, bh = MINIH - 20;
+  mx.fillStyle = COL.text; mx.font = '600 12px system-ui'; mx.fillText('Whole session', 8, 16); mx.fillStyle = COL.dim; mx.font = '11px system-ui'; mx.fillText('drag the box to move', 8, 31);
+  mx.fillStyle = COL.row; mx.fillRect(LABW, 2, pw, MINIH - 4);
   const nb = Math.max(1, Math.floor(pw / 2)), b = C.binCalls(S, S.lo, S.hi, nb); let m = 1; for (let i = 0; i < nb; i++) if (b.cnt[i] > m) m = b.cnt[i];
-  mx.fillStyle = '#5f86b8'; for (let i = 0; i < nb; i++) if (b.cnt[i]) { const h = Math.max(1, Math.sqrt(b.cnt[i] / m) * 24); mx.fillRect(LABW + i * 2, 30 - h, 1.6, h); }
-  if (S.activity) for (const s of S.activity) { mx.fillStyle = ACT[s.activity] || COL.dim; mx.fillRect(XM(s.t0), 33, Math.max(1, XM(s.t1) - XM(s.t0)), 6); }
-  else if (S.actions) { mx.fillStyle = '#64748b'; for (const a of S.actions) mx.fillRect(XM(a.t), 33, 1, 6); }
+  mx.fillStyle = '#5f86b8'; for (let i = 0; i < nb; i++) if (b.cnt[i]) { const h = Math.max(1, Math.sqrt(b.cnt[i] / m) * bh); mx.fillRect(LABW + i * 2, base - h, 1.6, h); }
+  if (S.activity) for (const s of S.activity) { mx.fillStyle = ACT[s.activity] || COL.dim; mx.fillRect(XM(s.t0), base + 2, Math.max(1, XM(s.t1) - XM(s.t0)), 6); }
+  else if (S.actions) { mx.fillStyle = '#64748b'; for (const a of S.actions) mx.fillRect(XM(a.t), base + 2, 1, 6); }
   for (const mo of MS) { mx.fillStyle = MOMC[mo.kind]; mx.fillRect(XM(mo.t0) - 1, 2, 2, 5); }
   if (sel) { mx.fillStyle = 'rgba(255,196,70,.25)'; mx.fillRect(XM(sel[0]), 2, Math.max(1, XM(sel[1]) - XM(sel[0])), MINIH - 4); }
   const w = Math.max(10, XM(view.b) - XM(view.a)), a = Math.min(LABW + pw - w, Math.max(LABW, XM(view.a) - (w - (XM(view.b) - XM(view.a))) / 2));   // never thinner than 10 px so a 3-minute window in a 40-hour session can still be grabbed
@@ -294,9 +338,17 @@ function drawMini() {
 // ---------- panel ----------
 const chip = (c) => `<i style="background:${c};display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px"></i>`;
 const coverage = (ag) => `from ${ag.rated_windows} rated window${ag.rated_windows === 1 ? '' : 's'} covering ${Math.round(ag.rated_covered * 100)} % of this range · activity labelled for ${Math.round(ag.intent_covered * 100)} %`;   // a mean over a sliver is not shown as if it were the whole range
-let visOpen = null;   // the user's own open / closed choice for the visible-window section survives redraws
+const secOpen = { now: true, orb: true, win: false };   // progressive disclosure: the user's own open / closed choice per section survives redraws
+const sparkCache = new Map();
+function spark(k, w = 132, h = 24) {   // a small sparkline of one orb channel over the visible window, with the playhead marked
+  const key = `${S.id}|${k}|${view.a.toFixed(1)}|${view.b.toFixed(1)}`; let d = sparkCache.get(key);
+  if (!d) { const n = 56, lo = S.chMax[k].lo != null && Number.isFinite(S.chMax[k].lo) ? Math.min(0, S.chMax[k].lo) : 0, hi = S.chMax[k].hi || 1, pts = []; for (let i = 0; i <= n; i++) { const v = C.orbVal(S, k, view.a + i / n * (view.b - view.a)); pts.push(`${(i / n * w).toFixed(1)},${(h - 2 - (h - 4) * Math.max(0, Math.min(1, ((v == null ? lo : v) - lo) / ((hi - lo) || 1)))).toFixed(1)}`); } d = pts.join(' '); if (sparkCache.size > 200) sparkCache.clear(); sparkCache.set(key, d); }
+  const x = (play.t - view.a) / (view.b - view.a) * w, mark = x >= 0 && x <= w ? `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${h}" stroke="#ffc446" stroke-width="1.5"/>` : '';
+  return `<svg class="sp" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${d}" fill="none" stroke="#a4afc5" stroke-width="1.3"/>${mark}</svg>`;
+}
 function renderNow() {
-  { const dd = $('visdet'); if (dd && $('readout').contains(dd)) visOpen = dd.open; }
+  if ($('readout').matches(':hover') && play.on) return;   // a click on a section title must not be rebuilt away under the pointer
+  for (const d of $('readout').querySelectorAll('details[data-sec]')) secOpen[d.dataset.sec] = d.open;
   const t = hover != null ? hover : play.t, m = C.readoutModel(S, t), L = [];
   const callTxt = m.calls.live ? (S.size_unit === 'tokens' ? `in progress (${m.calls.live}): new input ${kfmt(m.calls.call.fresh)} tokens (+${kfmt(m.calls.call.cached)} reused from cache), output ${kfmt(m.calls.call.out)}, ${m.calls.call.dur.toFixed(1)} s${m.calls.call.dur < 0.3 ? ' (shown to the orb as 0.3 s)' : ''}${m.calls.call.est ? ' (est.)' : ''}` : `brain decision in progress, ${m.calls.call.out} action-eq.`)
     : `no call in progress${m.calls.idle != null ? ` (idle ${fmtDur(m.calls.idle)})` : ''}${m.calls.next != null ? `, next in ${fmtDur(m.calls.next)}` : ''}`;
@@ -306,17 +358,18 @@ function renderNow() {
   L.push(['intent', m.act === undefined ? 'no labels for this session' : m.act ? `${chip(ACT[m.act.activity])}${human(m.act.activity)} · goal: ${human(m.act.goal_kind)} · ${m.act.progress} (confidence ${m.act.confidence})` : 'no data (between labelled segments)']);
   const g = (q) => (q ? `${q.thrash_chill} of 7 · ${human(q.state)}${q.state === 'split' ? ' (' + q.states.map(human).join(' / ') + ')' : ''}` : 'not rated');
   L.push(['perceived', (m.rate === undefined ? 'no ratings for this session' : m.rate ? `log raters: ${g(m.rate.log)}<br>vision raters: ${g(m.rate.vision)}` : 'no data (window not rated)') + (S.ratings ? '<br><span class="note">⚠ AI raters under-report stuck; scatter and hedging are not legible from the orb; only thrash↔chill holds up.</span>' : '')]);
-  const orb = m.orbNone ? '<span class="note">no data at this time</span>' : (m.orbRest ? '<span class="note">orb at rest (agent idle over 60 s): surface settled, swirl coasting down</span>' : '') + `<div class="orbgrid">${ORB.map(([k, nm, u]) => `<span>${nm}</span><span>${m.orb[k] == null ? 'no data' : k === 'ctx' ? kfmt(m.orb[k]) : (+m.orb[k]).toFixed(3)}${C.ORB_UNIT[k] && k !== 'ctx' ? ' ' + C.ORB_UNIT[k] : ''}</span>`).join('')}</div>`;
+  const orb = m.orbNone ? '<span class="note">no data at this time</span>' : (m.orbRest ? '<p class="note">The orb is at rest (agent idle over 60 s): surface settled, swirl coasting down.</p>' : '') + `<p class="note">Each line: the visible window (${fmtDur(view.b - view.a)}), the playhead in amber, the value now at the right. Each is a model of the orb, scaled to its session maximum.</p><div class="spkgrid">${ORB.map(([k, nm]) => `<span class="spn">${nm}</span>${spark(k)}<span class="spv num">${m.orb[k] == null ? 'no data' : k === 'ctx' ? kfmt(m.orb[k]) : (+m.orb[k]).toFixed(2)}${C.ORB_UNIT[k] && k !== 'ctx' ? ' ' + C.ORB_UNIT[k] : ''}</span>`).join('')}</div>`;
   const ag = C.aggregates(S, view.a, view.b), top = Object.entries(ag.intent).slice(0, 2).map(([k, v]) => `${Math.round(v * 100)} % ${human(k)}`).join(', ');
-  $('readout').innerHTML = `<div class="sec">${hover != null ? 'at the cursor' : 'at the playhead'} · ${fmt(t)} <span class="mono">(${t.toFixed(1)} s)</span></div><div class="kv">${L.map(([k, v]) => `<b>${k}</b><span>${v}</span>`).join('')}</div>`
-    + `<div class="sec">orb channels · model of the orb (see ⓘ)</div>${orb}`
-    + `<details${(visOpen == null ? innerHeight >= 820 : visOpen) ? ' open' : ''} id="visdet"><summary class="sec" style="cursor:pointer">visible window · ${fmtDur(ag.dur)}</summary><div class="kv"><b>calls</b><span>${ag.calls} (${ag.calls_per_min}/min)${S.size_unit === 'tokens' ? ` · in ${kfmt(ag.tokens_in)} · out ${kfmt(ag.tokens_out)} tokens` : ''}</span><b>${S.actions ? 'actions' : 'tools'}</b><span>${ag.tool_calls} · errors ${ag.errors} (${Math.round(ag.error_rate * 100)} %)</span>`
-    + `<b>intent</b><span>${top || 'no labels'}</span><b>perceived</b><span>${ag.perceived_log_mean != null ? 'log ' + ag.perceived_log_mean : 'not rated'}${ag.perceived_vision_mean != null ? ' · vision ' + ag.perceived_vision_mean : ''}${S.ratings ? '<br><span class="note">' + coverage(ag) + '</span>' : ''}</span></div></details>`;
+  const win = `<div class="kv"><b>calls</b><span>${ag.calls} (${ag.calls_per_min}/min)${S.size_unit === 'tokens' ? ` · in ${kfmt(ag.tokens_in)} · out ${kfmt(ag.tokens_out)} tokens` : ''}</span><b>${S.actions ? 'actions' : 'tools'}</b><span>${ag.tool_calls} · errors ${ag.errors} (${Math.round(ag.error_rate * 100)} %)</span>`
+    + `<b>intent</b><span>${top || 'no labels'}</span><b>perceived</b><span>${ag.perceived_log_mean != null ? 'log ' + ag.perceived_log_mean : 'not rated'}${ag.perceived_vision_mean != null ? ' · vision ' + ag.perceived_vision_mean : ''}${S.ratings ? '<br><span class="note">' + coverage(ag) + '</span>' : ''}</span></div>`;
+  const sec = (id, title, body) => `<details data-sec="${id}"${secOpen[id] ? ' open' : ''}><summary class="sec">${title}</summary>${body}</details>`;
+  $('readout').innerHTML = `<div class="atp">${hover != null ? 'at the cursor' : 'at the playhead'} · <b>${fmt(t)}</b> <span class="mono">(${t.toFixed(1)} s)</span></div>`
+    + sec('now', 'What the lanes say here', `<div class="kv">${L.map(([k, v]) => `<b>${k}</b><span>${v}</span>`).join('')}</div>`) + sec('orb', 'The orb, channel by channel', orb) + sec('win', `The visible window · ${fmtDur(ag.dur)}`, win);
 }
 function renderMoments() {
   $('readout').innerHTML = `<div class="sec">candidate moments · ranked</div><p class="note" style="margin:0 0 6px">Computed from the lanes: bursts of calls, windows rated thrashy, stuck / backtracking stretches, error clusters, long idle. Click to zoom in.</p>`
-    + (MS.length ? MS.map((m, i) => `<button class="mom" data-i="${i}">${chip(MOMC[m.kind]).replace('display:inline-block;', 'display:inline-block;flex:none;margin-top:3px;')}<span><span class="t">${fmt(m.t0)}</span> <b>${C.MOMENT_KINDS[m.kind]}</b><br><span class="note">${esc(m.label)}</span></span></button>`).join('') : '<p class="note">none found in this session</p>');
-  for (const b of $('readout').querySelectorAll('.mom')) b.onclick = () => { const m = MS[+b.dataset.i], pad = Math.max(20, (m.t1 - m.t0) * 0.3); view = C.clampView({ a: m.t0 - pad, b: m.t1 + pad }, S.lo, S.hi); seek(m.t0, false); };
+    + (MS.length ? MS.map((m, i) => `<button class="momrow" data-i="${i}">${chip(MOMC[m.kind]).replace('display:inline-block;', 'display:inline-block;flex:none;margin-top:3px;')}<span><span class="t">${fmt(m.t0)}</span> <b>${C.MOMENT_KINDS[m.kind]}</b><br><span class="note">${esc(m.label)}</span></span></button>`).join('') : '<p class="note">none found in this session</p>');
+  for (const b of $('readout').querySelectorAll('.momrow')) b.onclick = () => { const m = MS[+b.dataset.i], pad = Math.max(20, (m.t1 - m.t0) * 0.3); view = C.clampView({ a: m.t0 - pad, b: m.t1 + pad }, S.lo, S.hi); seek(m.t0, false); };
 }
 async function snapOrb() {   // one orb frame: every canvas of the embedded page composited in DOM order, grabbed inside the page's own frame (same origin)
   try { const w = $('orb').contentWindow, d = $('orb').contentDocument, cs = [...d.querySelectorAll('canvas')]; if (!cs.length) return null;
@@ -376,7 +429,6 @@ function legend() {   // a full key: every colour on the lanes decodes here, in 
     + g('orb model') + C.ORB.map((o) => sw(o[3], o[1])).join('') + `<span class="note">R = orb radius · pu = puff units (1 pu ≈ the colour one full 20,000-token read or write leaves) · au = arbitrary units · shaded = at rest · <span style="color:#ffb46b">⌇</span> a long pause was cut here · ⓘ explains a lane</span>`
     + (MS.length ? g('moments') + [...new Set(MS.slice(0, 6).map((m) => m.kind))].map((k) => sw(MOMC[k], C.MOMENT_KINDS[k])).join('') + `<span class="note">bars on the time axis (list: Moments tab)</span>` : '');
   if ($('cav')) $('cav').onclick = () => $('dlg').showModal();
-  $('legend').classList.remove('open');
 }
 
 // ---------- popover ----------
@@ -395,8 +447,8 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); if (!S) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || (e.shiftKey && !e.ctrlKey)) { const d = (e.deltaX || e.deltaY) / PW() * (view.b - view.a); view = C.clampView({ a: view.a + d, b: view.b + d }, S.lo, S.hi); }
   else { const t = e.offsetX > LABW ? T(e.offsetX) : (view.a + view.b) / 2, f = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)); view = C.zoomAt(view, t, f, S.lo, S.hi); }
   draw(); hashSoon(); }, { passive: false });
-cv.addEventListener('mousedown', (e) => { if (!S) return; if (e.offsetX < LABW) { const r = rowAt(e.offsetY); if (r && r.k !== 'axis') showInfo(r, e.clientX, e.clientY); return; }
-  drag = { x: e.offsetX, a: view.a, b: view.b, moved: false, sel: e.shiftKey, t0: T(e.offsetX), grab: !e.shiftKey && Math.abs(e.offsetX - X(play.t)) < 7 };   // grab: the press is on the playhead line: dragging it SCRUBS (the orb follows in real time) instead of panning
+cv.addEventListener('mousedown', (e) => { if (!S) return; if (e.offsetX < LABW) { const r = rowAt(e.offsetY); if (r && r.head && e.offsetX < LABW - 24) { orbOpen = !orbOpen; layout(); orbSize(); draw(); return; } if (r && r.k !== 'axis') showInfo(r, e.clientX, e.clientY); return; }   // the orb-channel group label folds / opens the 8 channels; its (i) explains the lane
+  $('tip').style.display = 'none'; drag = { x: e.offsetX, a: view.a, b: view.b, moved: false, sel: e.shiftKey, t0: T(e.offsetX), grab: !e.shiftKey && Math.abs(e.offsetX - X(play.t)) < 7 };   // grab: the press is on the playhead line: dragging it SCRUBS (the orb follows in real time) instead of panning
   if (drag.grab) scrubMove(T(e.offsetX)); cv.focus({ preventScroll: true }); });
 const offX = (e) => e.clientX - cv.getBoundingClientRect().left;   // drags are tracked on the window: leaving the canvas mid-drag does not drop them
 window.addEventListener('mouseup', (e) => { if (mdrag && mdrag.grab) scrubRelease();
@@ -411,8 +463,8 @@ window.addEventListener('mousemove', (e) => { if (!S) return; const ox = offX(e)
     if (drag.moved && drag.sel) { const t1 = Math.max(S.lo, Math.min(S.hi, T(ox))); sel = [Math.min(drag.t0, t1), Math.max(drag.t0, t1)]; }
     else if (drag.moved) { const dt = dx / PW() * (drag.b - drag.a); view = C.clampView({ a: drag.a - dt, b: drag.b - dt }, S.lo, S.hi); hashSoon(); } }
   if (e.target !== cv) { if (drag) draw(); return; }
-  hover = e.offsetX > LABW && !drag ? T(e.offsetX) : null; cv.style.cursor = e.offsetX < LABW ? (rowAt(e.offsetY) && rowAt(e.offsetY).k !== 'axis' ? 'help' : 'default') : drag && drag.moved && !drag.sel ? 'grabbing' : 'crosshair'; draw(); });
-cv.addEventListener('mouseleave', () => { hover = null; draw(); });
+  hover = e.offsetX > LABW && !drag ? T(e.offsetX) : null; cv.style.cursor = e.offsetX < LABW ? (rowAt(e.offsetY) && rowAt(e.offsetY).head && e.offsetX < LABW - 24 ? 'pointer' : rowAt(e.offsetY) && rowAt(e.offsetY).k !== 'axis' ? 'help' : 'default') : drag && drag.moved && !drag.sel ? 'grabbing' : 'crosshair'; draw(); tipShow(e); });
+cv.addEventListener('mouseleave', () => { hover = null; $('tip').style.display = 'none'; draw(); });
 cv.addEventListener('dblclick', (e) => { if (e.offsetX > LABW) { view = C.zoomAt(view, T(e.offsetX), 0.5, S.lo, S.hi); draw(); hashSoon(); } });
 // touch: one finger pans, two fingers pinch-zoom
 let touch = null;
@@ -437,8 +489,8 @@ const jump = (dir) => { const t = C.nextEvent(EVS, play.t, dir); if (t == null) 
 const step = (dir) => { const t = C.stepCall(S, play.t, dir); if (t != null) seekK(t, true); };
 $('zin').onclick = () => zoomBy(0.5); $('zout').onclick = () => zoomBy(2); $('fit').onclick = fit; $('interesting').onclick = toInteresting; $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1);
 for (const b of document.querySelectorAll('#speeds button')) b.onclick = () => setSpeed(+b.dataset.s);
-function setSpeed(s) { play.speed = s; for (const b of document.querySelectorAll('#speeds button')) b.classList.toggle('on', +b.dataset.s === s); orbSend(false); setSync(); }
-function toggle() { play.on = !play.on; $('play').textContent = play.on ? '❚❚ pause' : '▶ play'; $('play').classList.toggle('on', play.on); play.last = performance.now();
+function setSpeed(s) { if (tour && !internal) tourStop(); play.speed = s; for (const b of document.querySelectorAll('#speeds button')) b.classList.toggle('on', +b.dataset.s === s); orbSend(false); setSync(); }
+function toggle() { if (tour && !internal) tourStop(); play.on = !play.on; $('play').textContent = play.on ? '❚❚ pause' : '▶ play'; $('play').classList.toggle('on', play.on); play.last = performance.now();
   if (play.on && play.t >= S.hi - 0.01) { play.t = view.a; orbSend(true); } else { orbSend(false); pauseAdopt = !play.on; }   // pause / resume NEVER re-seeks: the orb freezes at (and continues from) its exact state; a pause adopts the orb's own time as the playhead
   setSync(); }
 $('play').onclick = toggle;
@@ -446,13 +498,124 @@ window.addEventListener('keydown', (e) => {
   if (!S || $('dlg').open) return; const tg = e.target.tagName; if (tg === 'SELECT' || tg === 'INPUT' || tg === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;   // the scrub bar (an INPUT) keeps its own arrow / Home / End keys
   const k = e.key, onBtn = tg === 'BUTTON';
   const act = { ArrowLeft: () => pan(-0.2), ArrowRight: () => pan(0.2), '+': () => zoomBy(0.5), '=': () => zoomBy(0.5), '-': () => zoomBy(2), _: () => zoomBy(2), ArrowUp: () => zoomBy(0.5), ArrowDown: () => zoomBy(2),
-    '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { sel = null; draw(); renderPanel(); hashSoon(); } }[k];
+    '[': () => jump(-1), ']': () => jump(1), ',': () => step(-1), '.': () => step(1), '0': fit, Home: fit, i: toInteresting, I: toInteresting, a: () => pin('A'), A: () => pin('A'), b: () => pin('B'), B: () => pin('B'), Escape: () => { tourStop(); $('cards').classList.remove('open'); sel = null; draw(); renderPanel(); hashSoon(); } }[k];
   if (k === ' ' && !onBtn) { e.preventDefault(); toggle(); return; }
   if (act) { e.preventDefault(); keyScrub = e.repeat && (k === ',' || k === '.' || k === '[' || k === ']'); act(); keyScrub = false; } });
 window.addEventListener('keyup', (e) => { if (SC.dragging && (e.key === ',' || e.key === '.' || e.key === '[' || e.key === ']')) scrubRelease(); });
+// ---------- delivery layer (design passes 12-03 and 12-04): picker, key moments, narration, captions, cause-and-effect marks, live strip, feed, the 60-second story, Details ----------
+function setPlayUi(on) { play.on = on; $('play').textContent = on ? '❚❚ pause' : '▶ play'; $('play').classList.toggle('on', on); play.last = performance.now(); }
+function renderCards() {   // a compact picker (a popover, two labelled groups); the header button names the current session
+  const nav = $('cards'), cs = ST.cardsFor(IX.sessions), cur = cs.find((c) => S && c.id === S.id), card = (c) => `<button class="card${cur && c.id === cur.id ? ' cur' : ''}" data-id="${esc(c.id)}" title="${esc(c.name + ': ' + c.desc)}" aria-pressed="${!!cur && c.id === cur.id}"><span class="n"><span>${esc(c.name)}</span>${c.video ? '<span class="v">video</span>' : ''}<span class="m">${esc(c.dur)}</span></span><span class="d">${esc(c.desc)}</span></button>`;
+  nav.innerHTML = [...new Set(cs.map((c) => c.group))].map((g) => `<h4>${esc(g)}</h4><div class="row">${cs.filter((c) => c.group === g).map(card).join('')}</div>`).join('');
+  for (const b of nav.querySelectorAll('.card')) b.onclick = () => { nav.classList.remove('open'); $('cardtoggle').setAttribute('aria-expanded', 'false'); pickSession(b.dataset.id); };
+  $('cardtoggle').textContent = 'Session: ' + (cur ? cur.name : '…') + ' ▾';
+}
+$('cardtoggle').onclick = (e) => { e.stopPropagation(); const o = $('cards').classList.toggle('open'); $('cardtoggle').setAttribute('aria-expanded', String(o)); };
+document.addEventListener('click', (e) => { if (!$('cards').contains(e.target) && e.target !== $('cardtoggle')) { $('cards').classList.remove('open'); $('cardtoggle').setAttribute('aria-expanded', 'false'); } });
+function pickSession(id) { if (S && id === S.id) return; $('pick').value = id; tourStop(); load(id, null, true); hashSoon(); }
+let KM = [], curMom = -1;
+function renderMomentsStrip() {
+  KM = ST.keyMoments(S, MS); curMom = -1; const box = $('moments'); box.hidden = !KM.length;
+  box.innerHTML = KM.length ? '<span class="lbl">Key moments</span>' + KM.map((m, i) => `<button class="mom ${m.kind === 'errors' || m.kind === 'stuck' ? 'bad' : m.kind === 'idle' ? 'calm' : ''}" data-i="${i}" title="jump to ${fmt(m.t)}: ${esc(m.caption)}"><i></i><span class="t">${fmt(m.t)}</span><span class="c">${esc(m.caption)}</span></button>`).join('') : '';
+  for (const b of box.querySelectorAll('.mom')) b.onclick = () => jumpMoment(+b.dataset.i);
+}
+function jumpMoment(i) { const m = KM[i]; if (!m) return; tourStop(); const sp = Math.max(60, Math.min(120, view.b - view.a)); view = C.clampView({ a: m.t - sp * 0.2, b: m.t + sp * 0.8 }, S.lo, S.hi); seek(m.t, false); }
+function momentsCur() { if (!KM.length) return; let c = -1; for (let i = 0; i < KM.length; i++) if (play.t >= KM[i].t - 0.5 && play.t <= KM[i].t1 + 6) c = i; if (c === curMom) return; curMom = c; [...$('moments').querySelectorAll('.mom')].forEach((b, i) => b.classList.toggle('cur', i === c)); }
+// the action label on the video (or on the orb when there is no video): REAL events only (ST.captionAt)
+let lastCap = null, prevPulseT = null, nowAt = 0, nowKey = '', narrKey = '', lastRing = 0, OPEN = null;
+const capEl = $('cap');
+function capHost() { const host = S && S.video ? $('vidwrap') : $('orbwrap'); if (capEl.parentNode !== host) host.appendChild(capEl); }
+function showCap(c) { if (!c) { capEl.classList.remove('show'); return; } capEl.className = 'show k-' + c.kind; capEl.innerHTML = '<i></i>' + esc(c.text); capEl.classList.add('flash'); setTimeout(() => capEl.classList.remove('flash'), 380); }
+// the mark on the orb at a real event: one thin ring, in the colour of the event (cyan = it took something in, magenta = it wrote or ran a tool, amber = it acted in the world); at most one per 0.35 s of wall time
+function ringOrb(ev) {
+  const nowM = performance.now(); if (nowM - lastRing < 350) return; const k = ev.kind, col = k === 'call' ? (ev.read ? COL.read : COL.write) : k === 'tool' ? COL.write : (k === 'mining' || k === 'building' || k === 'crafting' || k === 'combat') ? COL.acc : null; if (!col) return;
+  lastRing = nowM; const r = $('ring'); r.style.color = col; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go');
+}
+function causeFrame(now) {
+  const c = ST.captionAt(S, play.t); if ((c ? c.key : null) !== (lastCap ? lastCap.key : null)) { lastCap = c; showCap(c); }
+  if (play.on && prevPulseT != null) for (const ev of ST.eventsBetween(S, prevPulseT, play.t)) { pulseLane(ev.lane); ringOrb(ev); }
+  prevPulseT = play.t;
+  if (OPEN && !(play.t >= OPEN.t - 0.5 && play.t <= OPEN.t + OPEN.dur + 0.5)) OPEN = null;   // the opening clip is shown once, where it starts
+  narrate(); if (document.body.classList.contains('novideo') && now - nowAt > 250) { nowAt = now; nowCard(); }
+}
+// the narration bar: in the story a step's beats; in the opening clip its beats; otherwise two plain standing lines. Each says what to look at on the video (or the feed) AND on the orb.
+function narrate() {
+  let head, v, o, key;
+  if (tour && tour.plan[tour.cur]) { const st = tour.plan[tour.cur], b = ST.beatAt(st.beats, play.t - st.t); head = `<span class="k">Step ${st.i + 1} of ${tour.plan.length}</span> · ${esc(st.caption)}`; v = b.v; o = b.o; }
+  else if (OPEN) { const b = ST.beatAt(OPEN.beats, play.t - OPEN.t); head = `<span class="k">Right now</span> · ${esc(OPEN.title)}`; v = b.v; o = b.o; }
+  else { head = esc(ST.HOOK_SUB); v = S && S.video ? 'The label on the screen names each action as it happens.' : 'The list on the right shows what the agent is doing.'; o = 'A ring crosses the orb at each action, and it swells while the agent thinks.'; }
+  key = head + '|' + v + '|' + o + '|' + (S && S.video ? 1 : 0); if (key === narrKey) return; narrKey = key;
+  $('nhead').innerHTML = head; $('nvl').textContent = S && S.video ? 'Video' : 'Feed'; const nv = $('nvid'), no = $('norb'); nv.hidden = !v; no.hidden = !o; nv.lastChild.textContent = v || ''; no.lastChild.textContent = o || '';
+}
+// the plain live feed beside the orb when there is no video (generic tool names and activity labels only: no content)
+function nowCard() {
+  const c = lastCap, m = C.readoutModel(S, play.t), items = ST.feedItems(S, play.t, 7), big = $('nowbig');
+  const age = (a) => (a < 1.5 ? 'now' : a < 90 ? Math.round(a) + ' s ago' : Math.round(a / 60) + ' min ago'), key = (c ? c.key : '') + '|' + (m.calls.live ? 1 : 0) + '|' + items.map((i) => i.text + Math.round(play.t - i.t)).join(',') + '|' + (m.act ? m.act.activity : '');
+  if (key === nowKey) return; nowKey = key;
+  big.textContent = c ? c.text : m.calls.live ? 'thinking…' : 'between calls'; big.classList.toggle('idle', !c && !m.calls.live);
+  $('feed').innerHTML = items.map((i) => `<li class="k-${i.kind}${i.fail ? ' fail' : ''}"><i></i><span class="ago">${age(play.t - i.t)}</span><span>${esc(i.text)}</span></li>`).join('') || '<li><span class="ago"></span><span>nothing yet</span></li>';
+  $('nowwhy').textContent = (m.act ? 'Working on: ' + human(m.act.activity) + '. ' : '') + 'The orb swells while it thinks; cyan haze when it reads, magenta when it writes.';
+}
+// ---- the live strip under the narration: what the agent does (top) and how the orb responds (bottom), 16 s back and 8 s ahead of the playhead, drawn from the same data as the lanes
+const strip = $('strip'), sx = strip.getContext('2d'), SH = 84, SLAB = 132, SPAST = 16, SFUT = 8; let SW = 700;
+function stripFit() { const dp = window.devicePixelRatio || 1; SW = Math.max(320, strip.clientWidth || 700); strip.width = Math.round(SW * dp); strip.height = Math.round(SH * dp); }
+const stripT = (x) => { const pw = SW - SLAB - 14, t = play.t; return t - SPAST + (x - SLAB) / pw * (SPAST + SFUT); };
+function drawStrip() {
+  if (!S) return; const dp = window.devicePixelRatio || 1, w = SW, t = play.t, a = t - SPAST, b = t + SFUT, pw = w - SLAB - 14, XS = (u) => SLAB + (u - a) / (b - a) * pw;
+  sx.setTransform(dp, 0, 0, dp, 0, 0); sx.clearRect(0, 0, w, SH);
+  sx.font = '600 13px system-ui'; sx.fillStyle = '#e8edf6'; sx.fillText('What it does', 14, 30); sx.fillText('The orb reacts', 14, 70);
+  sx.font = '11px system-ui'; sx.fillStyle = COL.dim; sx.fillText(S.actions ? 'actions + thinking' : 'tools + thinking', 14, 44); sx.fillText('swell + ripple', 14, 84 - 4);
+  sx.fillStyle = COL.row; sx.fillRect(SLAB, 6, pw, 40); sx.fillRect(SLAB, 52, pw, 28);
+  sx.save(); sx.beginPath(); sx.rect(SLAB, 0, pw, SH); sx.clip();
+  const keep = (e0, e1) => e1 >= a && e0 <= b;
+  for (const c of S.calls) { if (c.t > b) break; const d = Math.max(0.3, +c.dur || 0); if (!keep(c.t, c.t + d)) continue; sx.fillStyle = 'rgba(255,61,223,.55)'; sx.fillRect(XS(c.t), 34, Math.max(2, XS(c.t + d) - XS(c.t)), 10); if (c.fresh > 0) { sx.fillStyle = COL.read; sx.fillRect(XS(c.t) - 1, 8, 3, 36); } }
+  if (S.actions && S.actions.length) { for (const e of S.actions) { if (e.t > b) break; if (e.t < a || e.kind === 'think' || e.kind === 'chat') continue; const world = e.kind === 'mining' || e.kind === 'building' || e.kind === 'crafting' || e.kind === 'combat'; if (!world && e.tier === 'controller') continue; const bad = e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout'; sx.fillStyle = bad ? COL.err : KIND[e.kind] || COL.dim; sx.fillRect(XS(e.t) - 1, world ? 10 : 24, 3, world ? 20 : 6); } }
+  else for (const e of S.tools) { if (e.t > b) break; if (e.t < a) continue; sx.fillStyle = e.ok === false ? COL.err : TOOL[e.name] || COL.dim; sx.fillRect(XS(e.t) - 1, 10, 3, 20); }
+  const hi = S.chMax.push ? S.chMax.push.hi || 1 : 1, hs = S.chMax.surfE ? S.chMax.surfE.hi || 1 : 1, step = 3; sx.beginPath(); sx.moveTo(SLAB, 80);
+  for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'push', a + x / pw * (b - a)); sx.lineTo(SLAB + x, 80 - 24 * Math.max(0, Math.min(1, (v || 0) / hi))); } sx.lineTo(SLAB + pw, 80); sx.closePath(); sx.fillStyle = 'rgba(255,61,223,.30)'; sx.fill();
+  sx.beginPath(); for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'surfE', a + x / pw * (b - a)), y = 80 - 24 * Math.sqrt(Math.max(0, Math.min(1, (v || 0) / hs))); x ? sx.lineTo(SLAB + x, y) : sx.moveTo(SLAB, y); } sx.strokeStyle = 'rgba(232,237,246,.9)'; sx.lineWidth = 1.5; sx.stroke();
+  sx.restore();
+  const px = XS(t); sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(px, 2); sx.lineTo(px, SH - 2); sx.stroke(); sx.fillStyle = COL.acc; sx.font = '600 11px system-ui'; sx.fillText('now', px + 5, 16);
+}
+strip.addEventListener('click', (e) => { if (!S) return; const r = strip.getBoundingClientRect(), x = e.clientX - r.left; if (x < SLAB) return; seek(stripT(x), true); });
+// ---- the 60-second story: the key moments in order, each seeked exactly, then played at 1x with its narration (beats) on screen
+let tour = null, internal = 0, tourSeq = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TOURLBL = '▶ Watch the 60-second story';
+function tourStop() { if (!tour) return; tour = null; $('tourbar').hidden = true; $('tourbtn').textContent = TOURLBL; $('tourbtn').classList.add('primary'); narrKey = ''; }
+async function tourStart() {
+  if (!S) return; if (tour) { tourStop(); return; }
+  const plan = ST.tourPlan(S, MS); if (!plan.length) { $('tourbtn').title = 'this session has no key moments to tell a story from'; return; }
+  const my = ++tourSeq, alive = () => tour && tour.my === my, t0 = performance.now(); tour = { my, plan, cur: 0 }; OPEN = null; narrKey = '';
+  $('tourbtn').textContent = '■ Stop the story'; $('tourbtn').classList.remove('primary'); $('tourbar').hidden = false;
+  internal++; try { if (play.speed !== 1) setSpeed(1); if (!play.on) toggle(); } finally { internal--; }
+  for (const st of plan) { if (!alive()) return; tour.cur = st.i;
+    $('tourtxt').innerHTML = `<b>${st.i + 1} of ${plan.length}</b>`;
+    internal++; try { view = C.clampView({ a: st.t - 25, b: st.t + 95 }, S.lo, S.hi); seek(st.t, false); } finally { internal--; }
+    await sleep(250); await waitOrb(st.t, 15000); if (!alive()) return;
+    const until = st.t + st.dur, cap = performance.now() + (st.dur * 2500 + 4000) * (window.__tourCapMul || 1);   // a step gives up after 2.5x its length in wall time (a machine too slow to play it); __tourCapMul is a test hook for the 0.17x headless renderer
+    while (alive() && play.t < until && performance.now() < cap) { $('tourprog').style.width = Math.min(100, (performance.now() - t0) / (ST.TOUR_TOTAL_S * 10)) + '%'; await sleep(120); }
+  }
+  if (alive()) tourStop();
+}
+$('tourbtn').onclick = tourStart; $('tourstop').onclick = tourStop;
+function setDetails(on) { details = !!on; document.body.classList.toggle('details', details); $('detailsbtn').setAttribute('aria-pressed', String(details)); if (S) { layout(); orbSize(); stripFit(); legend(); renderPanel(); draw(); } else orbSize(); }
+$('detailsbtn').onclick = () => setDetails(!details);
+// hover tooltip: what the thing under the cursor is, in plain words
+function tipText(r, t) {
+  const dt = 6 / PW() * (view.b - view.a), near = (arr, k = 't') => { let b = null, bd = dt; for (const e of arr) { const d = Math.abs(e[k] - t); if (d < bd) { bd = d; b = e; } } return b; };
+  if (r.k === 'tools' && S.actions) { const e = near(S.actions.filter((a) => a.t >= t - dt && a.t <= t + dt && a.kind !== 'think')); return e && `${fmt(e.t)} · ${ST.actionWord(e)}${e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout' ? ' (failed)' : ''}`; }
+  if (r.k === 'tools') { const e = near(S.tools); return e && `${fmt(e.t)} · ${ST.toolWord(e.name)} (${e.name})${e.ok === false ? ' · failed' : ''}`; }
+  if (r.k === 'calls') { const e = S.calls.find((c) => t >= c.t - dt && t <= c.t + Math.max(0.3, +c.dur || 0) + dt); return e && `${fmt(e.t)} · ${S.size_unit === 'tokens' ? 'model call' : 'brain decision'}${Number.isFinite(+e.dur) ? ' · ' + (+e.dur).toFixed(1) + ' s' : ''}`; }
+  if (r.k === 'intent' && S.activity) { const e = S.activity.find((a) => t >= a.t0 && t <= a.t1); return e && `${human(e.activity)} · ${e.progress}`; }
+  if (r.k === 'perceived' && S.ratings) { const w = S.ratings.find((q) => t >= q.t0 && t <= q.t1 && q.log); return w && `rated ${w.log.thrash_chill} of 7 · ${human(w.log.state)}`; }
+  return null;
+}
+function tipShow(e) { const r = rowAt(e.offsetY), tip = $('tip'); const txt = r && e.offsetX > LABW && !drag ? tipText(r, T(e.offsetX)) : null; if (!txt) { tip.style.display = 'none'; return; } tip.textContent = txt; tip.style.display = 'block'; tip.style.left = Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px'; tip.style.top = Math.max(4, e.clientY - 34) + 'px'; }
+// tick: the orb paces the playhead only when it is a little behind; an orb reading far behind (a fresh orb page that has not yet reached the playhead) is re-seeked by needReseek, it never drags the playhead back to ~0 (first-load race seen 12-04)
 function tick(now) { { const a = SC.frame(now); if (a) { if (a.kind === 'snap') { if (!svUpdate().snap) { /* the video shows the frame: the orb is not asked for a checkpoint state */ } else orbSend('scrub', a.t); } else { clearTimeout(seekTimer); seekPend = false; orbSend(true, a.t); } setSync(); } }
   if (play.on && S) { const hold = SC.dragging || (orbReady && orbClk && orbClk.settling && nowAbs() - orbClk.wall < 3000);   // the orb is rebuilding the state at the playhead: the playhead waits; and it never runs ahead of an orb that cannot keep up
-    if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) play.t = F.pacedPlayT(play.t, F.orbNowOf(orbClk, nowAbs()), play.speed); } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; if (S) VID.follow({ t: play.t, on: play.on, speed: play.speed }); requestAnimationFrame(tick); }
+    if (!hold) { play.t += (now - play.last) / 1000 * play.speed; if (orbClk && !orbClk.settling && nowAbs() - orbClk.wall < 1500) { const on = F.orbNowOf(orbClk, nowAbs()); if (play.t - on < 10 + 2 * play.speed) play.t = F.pacedPlayT(play.t, on, play.speed); } } if (play.t >= S.hi) { play.t = S.hi; toggle(); } if (play.t > view.b - (view.b - view.a) * 0.05) { const sp = view.b - view.a; view = C.clampView({ a: play.t - sp * 0.1, b: play.t + sp * 0.9 }, S.lo, S.hi); } draw(); hashSoon(); setSync(); } play.last = now; if (S) { VID.follow({ t: play.t, on: play.on, speed: play.speed }); causeFrame(now); } requestAnimationFrame(tick); }
 setInterval(setSync, 500);
 // ---------- deep links ----------
 let hashT = 0;
@@ -465,13 +628,15 @@ window.addEventListener('hashchange', () => { const h = C.parseHash(location.has
   if (h.z) { const c = h.v != null ? h.v + h.z / 2 : h.t != null ? h.t : (view.a + view.b) / 2; view = C.clampView({ a: c - h.z / 2, b: c + h.z / 2 }, S.lo, S.hi); }
   pins = { A: h.A, B: h.B, snapA: null, snapB: null }; sel = h.sel; names = h.names.length ? h.names : (h.n && h.sel ? [{ t0: h.sel[0], t1: h.sel[1], n: h.n }] : []); pinsPending = pins.A != null || pins.B != null;
   if (h.t != null) seek(h.t, false); else draw(); renderPanel(); });
-new ResizeObserver(() => { orbSize(); if (S) { layout(); draw(); } }).observe(document.body);
+new ResizeObserver(() => { orbSize(); if (S) { layout(); stripFit(); draw(); } }).observe($('center'));
+window.addEventListener('resize', () => { orbSize(); if (S) { layout(); orbSize(); stripFit(); draw(); } });
 (async () => {
   IX = await (await fetch('timeline-data/index.json')).json(); orbSize();
   for (const s of IX.sessions) { const l = C.sessionLabel(s); $('pick').add(new Option(l.short + (s.est_timing ? ' · est. timing' : ''), s.id)); }
-  const h = C.parseHash(location.hash), q = new URLSearchParams(location.search).get('s'), want = h.s || q;
+  const h = C.parseHash(location.hash), qp = new URLSearchParams(location.search), q = qp.get('s'), want = h.s || q || (IX.sessions.some((s) => s.id === ST.DEFAULT_SESSION) ? ST.DEFAULT_SESSION : null);   // no link: open on the best story (recorded gameplay)
   if (want && IX.sessions.some((s) => s.id === want)) $('pick').value = want;
-  $('pick').onchange = () => { $('pick').blur(); if (play.on) toggle(); load($('pick').value); hashSoon(); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
+  if (qp.get('details')) setDetails(true);
+  $('pick').onchange = () => { $('pick').blur(); pickSession($('pick').value); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
   await load($('pick').value, h); requestAnimationFrame(tick);
 })();
-window.__tl = { get px() { return X(play.t); }, get dragging() { return SC.dragging; }, vid: VID.el, seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time
+window.__tl = { get px() { return X(play.t); }, get dragging() { return SC.dragging; }, vid: VID.el, seek: (t) => seek(t, true), get t() { return play.t; }, get orbClk() { return orbClk; }, get story() { return tour ? tour.cur : -1; }, get open() { return !!OPEN; } };   // test hook (workbench/proof-timeline/verify-c3.mjs): seek the page's playhead (and so the orb) to an EXACT time

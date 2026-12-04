@@ -49,7 +49,7 @@ test('names and precision are identical in every tier: a field prints the regist
   for (const k of ['swirl', 'rings', 'fps', 'nowTok', 'inRate1']) assert.ok(seen[k].size >= 2, k + ' in more than one tier'); assert.ok(seen.swirl.has(1) && seen.swirl.has(2) && seen.swirl.has(3), 'swirl in tiers 1, 2 and 3'); });
 test('tier 3 includes rings, surface and swirl; tier 1 status/surface/swirl agree with tier 2', () => {
   const t3 = lines(render(3)).map((x) => x.t).join('\n'); assert.match(t3, /rings \d+ pulses/); assert.match(t3, /surface (moving|still)/); assert.match(t3, /swirl [+-]\d\.\d\d rad\/s/);
-  const t1 = lines(render(1)).map((x) => x.t).join('\n'), t2 = lines(render(2)).map((x) => x.t).join('\n'); const sw = t1.match(/swirl ([+-]\d\.\d\d) rad\/s \| rings 1 pulses \| surface moving/); assert.ok(sw, t1); assert.ok(t2.includes('swirl ' + sw[1] + ' rad/s')); assert.ok(t1.includes('swirl ' + sw[1] + ' rad/s'), 'verdict agrees'); assert.match(t2, /surface moving/); assert.match(t1, /REPLAY/); assert.match(t3, /REPLAY/); });
+  const t1 = lines(render(1)).map((x) => x.t).join('\n'), t2 = lines(render(2)).map((x) => x.t).join('\n'); const sw = t1.match(/swirl ([+-]\d\.\d\d) rad\/s \| rings 1 pulses \| surface moving/); assert.ok(sw, t1); assert.ok(t2.includes('swirl ' + sw[1] + ' rad/s')); assert.match(t2, /surface moving/); assert.match(t1, /REPLAY/); assert.match(t3, /REPLAY/); });
 test('help tier lists EVERY registry field (label or key + gloss), incl. omega via swirl, status words, gpu/render, len, u, budget, axis, law, rings, surface', () => {
   const txt = []; for (const tier of [1, 2, 3]) { const d = render(tier, true); txt.push(lines(d).map((x) => x.t).join('\n')); }
   for (const t of txt) { assert.doesNotMatch(t, /enlarge the window/, 'fits at 1280 x 4000'); for (const f of F.FIELDS.filter((x) => !x.nohelp)) for (const ln of F.helpLine(f, HC)) assert.ok(t.includes(ln), 'help missing ' + f.key + ': ' + ln); }
@@ -61,7 +61,7 @@ test('causal rows print the driving event (id, kind, tokens, age) and the id is 
   const hl = lines(t3).filter((x) => x.c.includes('hl')); assert.ok(hl.some((x) => x.t.includes('#' + m[2] + ' ')), 'driving id highlighted in recent: ' + m[2]); assert.ok(hl.every((x) => x.t.startsWith('>')));
   const t2 = render(2); assert.ok(lines(t2).some((x) => x.c.includes('hl') && x.t.includes('#' + m[2])), 'also in tier 2 recent'); });
 test('tier-1 verdict never says "surface state not supplied" while the skin state exists (shState sampled at tier 1)', () => {
-  const d = render(1), v = lines(d).map((x) => x.t).join(' '); assert.doesNotMatch(v, /surface state not supplied/); assert.match(v, /MOVING because/);
+  const d = render(1), v = lines(d).map((x) => x.t).join(' '); assert.doesNotMatch(v, /surface state not supplied/); assert.match(v, /The orb is (moving|calm)/, 'the Glance (12-03) states the verdict in one plain sentence; the full MOVING because line is in Details and Why'); assert.match(lines(render(2)).map((x) => x.t).join(' '), /MOVING because/);
   const s = assemble({ orb: { ...mkOrb(), shState: () => ({ E: 0.01, moving: true, aspect: 1, nan: 0, mx: 0, mn: 0, am: [0, 1, 0], law: null }) }, E: { t: 100, events: [] }, tier: 1 }); assert.match(s.verdict, /surface still settling/); });
 test('layout: tier 1 + help never overlap, rects stay in the viewport and off the centre, help fits at 1440x900, 1280x800, 1920x1080', () => {
   const sizes = [[1440, 900], [1280, 800], [1920, 1080]]; globalThis.innerHeight = 800;

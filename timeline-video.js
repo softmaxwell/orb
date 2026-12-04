@@ -29,20 +29,20 @@ export function readout({ skewMax, seeking = false, waiting = false, hold = fals
 }
 // ---------- DOM binding ----------
 export function createVideo(doc = document) {
-  const $ = (id) => doc.getElementById(id), box = $('vidwrap'), v = $('vid'), note = $('vidnote'), main = doc.querySelector('main');
+  const $ = (id) => doc.getElementById(id), box = $('vidwrap'), pane = $('vidpane'), v = $('vid'), note = $('vidnote'), body = doc.body;
   let on = false, offset = 0, dur = Infinity, lastT = null, lastMove = 0, hist = [], paceS = [], seeking = false, missing = false, src = null;
   v.muted = true; v.playsInline = true; v.preload = 'auto';
   v.addEventListener('seeking', () => { seeking = true; }); v.addEventListener('seeked', () => { seeking = false; });
   v.addEventListener('loadedmetadata', () => { dur = v.duration; }); v.addEventListener('error', () => { missing = true; paint(); });
   const paint = () => { const now = performance.now(); hist = hist.filter((h) => now - h[0] < 1000); const r = readout({ skewMax: Math.max(0, ...hist.map((h) => h[1])), seeking, waiting: !seeking && v.readyState < 2 && !missing, missing, hold: !!state.hold });
-    note.textContent = r.text + (missing ? '' : ` · at ${fmt(v.currentTime)}`); note.className = r.ok ? 'ok' : 'off'; };
+    note.innerHTML = '<i></i>' + r.text + (missing ? '' : ` · at ${fmt(v.currentTime)}`); note.className = r.ok ? 'ok' : 'off'; };
   const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(1).padStart(4, '0'); };
   const state = { hold: false };
   return {
     // a session loaded: show the video panel when the bundle has one
-    attach(S) { on = !!(S && S.video); box.hidden = !on; main.classList.toggle('hasvid', on); lastT = null; hist = [];
+    attach(S) { on = !!(S && S.video); box.hidden = !on; pane.hidden = !on; body.classList.toggle('novideo', !on); lastT = null; hist = [];
       if (!on) { if (src) { v.pause(); v.removeAttribute('src'); v.load(); src = null; } return; }
-      offset = +S.video.offset_s || 0; dur = Infinity; missing = false; v.style.aspectRatio = `${S.video.w || 16} / ${S.video.h || 9}`;
+      offset = +S.video.offset_s || 0; dur = Infinity; missing = false; box.style.aspectRatio = `${S.video.w || 16} / ${S.video.h || 9}`;
       if (src !== S.video.src) { src = S.video.src; v.src = src; } },
     // once per animation frame: steer the video to the playhead { t, on, speed }
     follow(p) { if (!on) return; const now = performance.now(); if (lastT === null || Math.abs(p.t - lastT) > 1e-6) { lastMove = now; } lastT = p.t;

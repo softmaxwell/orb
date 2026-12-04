@@ -1,5 +1,5 @@
 // lab11/overlay.js: the orb's F3 debug overlay (OVERLAY-SPEC-1201). DOM text only, ~10 Hz, no GPU work, disables itself on error.
-// Minecraft-F3 layout: text hugs the left and right screen edges, each line has its own tight translucent backing, the centre (the orb) stays clear.
+// a block-building game-F3 layout: text hugs the left and right screen edges, each line has its own tight translucent backing, the centre (the orb) stays clear.
 // Reads ONE contract object, orb.debugState() (debugstate.js); unsupplied fields are null and print '-'.
 // Tiers: 0 off -> 1 glance strip -> 2 columns (left agent/trace + signals, right perf (top, 3 lines) + orb physics/render) -> 3 causal view (left verdict + causes, right perf + signals).
 // Fields: EVERY printed value/label comes from overlay-fields.js (registry: label, unit, gloss, precision); the help tier (H) is generated from it. Keys (printed on every tier): F3 / F7 cycle, Shift+F3 back, Esc off, P pause the orb clock (every tier, PAUSED badge), C copy debugState JSON, L log (30 events), H or ? help + glossary (hover any row for its definition). F3+D (on-orb vectors) is NOT built (spec: optional).
@@ -15,8 +15,8 @@ const ljust = (s, n) => String(s).padEnd(n), NAMES = ['off', 'glance', 'columns'
 const CSS = `#dbg{position:absolute;inset:0;z-index:15;pointer-events:none;overflow:hidden;font:11px/14px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#e6ecf7}
 #dbg .st{position:absolute;top:6px;display:flex;flex-direction:column;align-items:flex-start;max-width:36%;overflow:hidden}#dbg .st.r{right:6px;align-items:flex-end}#dbg .st.l{left:6px}#dbg .st.s{left:6px;max-width:36%}
 #dbg .ln{pointer-events:auto;display:block;width:fit-content;max-width:100%;white-space:pre;overflow:hidden;background:rgba(0,0,0,.45);padding:0 4px;height:var(--lh,14px);line-height:var(--lh,14px)}#dbg .ln.sp{background:none;height:5px}
-#dbg .h{color:#6fd6ff;font-weight:700}#dbg .dim{color:#9aa5ba}#dbg .ok{color:#6fe39a}#dbg .warn{color:#ffc446}#dbg .bad{color:#ff6b5a}#dbg .R{color:#3ddfff}#dbg .W{color:#ff6fe6}#dbg .hl{font-weight:700;background:rgba(255,255,255,.22)}
-#dbgchip{position:absolute;right:8px;bottom:6px;z-index:15;font:10px ui-monospace,Menlo,monospace;color:#cfd6e4;opacity:.5;border:1px solid #556;border-radius:4px;padding:1px 5px;cursor:pointer;user-select:none}#dbgchip:hover{opacity:.9}
+#dbg .h{color:#6fd6ff;font-weight:700}#dbg .dim{color:#9aa5ba;font-size:inherit}#dbg .ok{color:#6fe39a}#dbg .warn{color:#ffc446}#dbg .bad{color:#ff6b5a}#dbg .R{color:#3ddfff}#dbg .W{color:#ff6fe6}#dbg .hl{font-weight:700;background:rgba(255,255,255,.22)}
+#dbgchip{position:absolute;right:8px;bottom:6px;z-index:15;font:12px ui-monospace,Menlo,monospace;color:#cfd6e4;opacity:.5;border:1px solid #556;border-radius:4px;padding:1px 5px;cursor:pointer;user-select:none}#dbgchip:hover{opacity:.9}
 #dbgtabs{position:absolute;left:6px;top:4px;z-index:16;pointer-events:none;display:flex;align-items:center;gap:2px;height:16px;font:10.5px ui-monospace,Menlo,monospace;color:#9aa5ba;white-space:nowrap;overflow:hidden;background:rgba(0,0,0,.45);padding:0 3px;border-radius:4px}#dbgtabs .tab{pointer-events:auto;cursor:pointer;padding:0 6px;border-radius:3px;user-select:none}#dbgtabs .tab:hover{color:#fff}#dbgtabs .tab.on{background:#6fd6ff;color:#06121c;font-weight:700}#dbgtabs .n{margin-left:6px;color:#e6ecf7}#dbgtabs .hint{margin-left:6px;color:#7d889c}
 #dbghud{position:absolute;left:0;right:0;top:0;z-index:15;pointer-events:none;font-family:ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#e6ecf7}
 #dbghud .ht{position:absolute;pointer-events:auto;cursor:help;overflow:hidden;box-sizing:border-box;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:3px 7px;--c:#c8d0e0;display:flex;flex-direction:column;justify-content:space-between}
@@ -26,7 +26,7 @@ const CSS = `#dbg{position:absolute;inset:0;z-index:15;pointer-events:none;overf
 #dbghud .hb{font-weight:700;line-height:1;white-space:nowrap;color:var(--c);text-shadow:0 0 8px rgba(0,0,0,.8)}#dbghud .ht.z .hb{opacity:.45}
 #dbghud .hl{font-size:10.5px;color:#aeb8cc;white-space:nowrap;overflow:hidden}#dbghud.cp .hn i,#dbghud.cp .hl{display:none}#dbghud.cp .ht{justify-content:center}
 #dbg .tb{font-weight:700;color:#fff}#dbg .tb.R{color:#3ddfff}#dbg .tb.W{color:#ff6fe6}#dbg .td{color:#9aa5ba}
-#replaybadge{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);z-index:15;pointer-events:none;font:10px ui-monospace,Menlo,monospace;color:rgba(255,214,120,.8);white-space:nowrap}`;
+#replaybadge{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);z-index:15;pointer-events:none;font:12px ui-monospace,Menlo,monospace;color:rgba(255,214,120,.8);white-space:nowrap}`;
 export function mountOverlay(o) {
   const doc = o.doc || document, q = new URLSearchParams(o.search != null ? o.search : location.search), host = o.host || doc.getElementById('stage') || doc.body;
   let helpRowsMax = 30, tier = (() => { const u = q.has('dbg') ? Math.max(0, Math.min(3, +q.get('dbg') | 0)) : null; let ss = null; try { const x = sessionStorage.getItem('orbdbg'); if (x != null && x !== '') ss = Math.max(0, Math.min(3, +x | 0)); } catch (e) { /* private mode */ } return u != null && (u > 0 || ss == null) ? u : (ss || 0); })()   /* c3 Stage #7: a user-typed dbg>0 wins; the v2-injected dbg=0 never overrides the tier saved in sessionStorage, so the tier survives a reload */, rate = Math.max(2, Math.min(30, +q.get('dbgrate') || 10)), dead = false, logOn = false, help = (() => { try { return sessionStorage.getItem('orbdbgview') === '3'; } catch (e) { return false; } })(), last = -1e9, toast = '', toastT = 0, raf = 0, maxRows = 40, trRowsMax = 40, fs = 11, chars = 64, cw = 0;   /* chars = characters that fit one stack, from the MEASURED monospace char width and the host's real width (layout()) */
@@ -108,13 +108,16 @@ export function mountOverlay(o) {
   const stateLines = (s) => { const st = s.state; if (!st || !st.name) return [stName(st)];
     return [['', '', 2], [lab('stHead', 'STATE (signal -> look)'), 'h', 2, 'stHead'], stName(st), [`${fv('stLoop', st.looping)}  ${fv('stVortex', st.vortex)}`, st.looping == null ? 'dim' : '', 2, 'stLoop'], [`${fv('stDwell', st.dwelling)}  ${fv('stSettle', st.settle)}`, st.dwelling == null ? 'dim' : '', 3, 'stDwell'],
       [`${fv('stFocus', st.focus)}  ${fv('stRipple', st.ripple)}`, st.ripple == null ? 'dim' : '', 3, 'stFocus'], [st.status ? `${lab('stSleep', 'sleep heap: status ' + st.status)}` : lab('stSleep', 'sleep heap: needs a workspace status (none here)'), 'dim', 3, 'stSleep']]; };
+  // design pass 12-03: the GLANCE view (the first F3 press): the big tiles + a few PLAIN lines, never the dense dump. The research rows (frame stats, rates, ring pulses, the long verdict) live in Details / Why.
+  const statusPlain = (s) => { const a = s.agent, p = s.perf, sk = statusKey(a), f = s.faults.length ? ' · ' + lab('faults') + ' ' + s.faults[0] : '', low = !f && p.fps != null && p.fps < 55 ? ` · low frame rate (${fv('fps', p.fps)})` : '';
+    return [lab(sk) + ' · ' + (sk === 'REPLAY' ? 'a real session, not live' : sk === 'DEMO' ? 'made-up demo data' : sk === 'STALE' ? 'the feed has gone quiet' : 'nothing to show yet') + low + f, s.faults.length || low ? 'warn' : 'ok', 1, sk]; };
+  const orbPlain = (s) => [s.verdict.startsWith('MOVING') ? 'The orb is moving: it is answering the latest call.' : 'The orb is calm: nothing new is driving it.', '', 1, 'verdict', 'v'];
   const glance = (s) => {
-    const a = s.agent, c = s.chain, su = s.surface, nt = noTrace(), L = [headRow(s)];
+    const a = s.agent, c = s.chain, su = s.surface, nt = noTrace(), L = [statusPlain(s)];
     if (nt) L.push(traceRow(nt));
     L.push(...badge(s));
-    if (a) L.push(nowLine(a), stName(s.state), ctxLine(a), inLine(a)); else L.push([lab('NC', 'no agent data supplied'), 'dim', 1, 'NC']);
-    L.push([`${fv('swirl', c ? c.omega : null)} | ${fv('rings', su && su.rings ? su.rings.n : null)} | ${lab('surface')} ${surfWord(su) || '-'}`, '', 1]);
-    L.push(...verdictRows(s), ...keysRows()); return L; };
+    if (a) L.push(nowLine(a), stName(s.state), ctxLine(a)); else L.push([lab('NC', 'no agent data supplied'), 'dim', 1, 'NC']);
+    L.push([`${fv('swirl', c ? c.omega : null)} | ${fv('rings', su && su.rings ? su.rings.n : null)} | ${lab('surface')} ${surfWord(su) || '-'}`, '', 1], orbPlain(s), ['Next view: Details, the numbers behind the orb', 'dim', 2, 'keys'], ...keysRows()); return L; };
   const sigLines = () => { const L = [['', '', 2], [lab('signals', `signals (session dynamics, ours) · ${tracker.winS} s windows`), 'h', 1, 'signals'], [lab('OURS', "OURS: published formulas on our call sizes/timings"), 'dim', 2, 'OURS']], tr = tracker;
     const SPAN = { effort: 1, focus: 2, motion: 5, spread: 1 };   /* true spans in sessionsig.js: effort/spread = this window, focus = last 2 (a pair), motion = 5 (4 pair energies) */
     for (const [k] of SIGNALS) { const v = tr.cur[k], h = tr.hist[k]; const rc = k === 'looping' || k === 'dwelling', span = rc ? Math.min(12, Math.max(4, tr.cur.windows || 0)) : SPAN[k], lb = lab(k, `${BY[k].label} ${span}x${tr.winS}s${rc && tr.cur.valid != null && tr.cur.valid < Math.min(12, tr.cur.windows || 0) ? ` ${tr.cur.valid}ok` : ''}`);
@@ -211,7 +214,7 @@ export function mountOverlay(o) {
     if (tier && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); setView(arrowView(viewOf(tier, help), k === 'ArrowLeft' ? -1 : 1)); return; }
     if (tier >= 1) { const u = k.toLowerCase(); if (u === 'p') { o.setPaused && o.setPaused(); e.preventDefault(); } else if (u === 'c') { copy(); } else if (u === 'l') { logOn = !logOn; } else if (u === 't') { tracesOn = !tracesOn; show(); if (cur) update(performance.now()); } else if (u === 'h' || k === '?') { if (!help) { help = true; helpPage = 0; } else if (++helpPage >= HELP_PAGES.length) { help = false; helpPage = 0; } show(); if (cur) update(performance.now()); } }
   }
-  addEventListener('keydown', onKey, true); chip.style.pointerEvents = 'auto'; chip.onclick = () => setView(tier ? stepView(viewOf(tier, help), 1) : 1); addEventListener('resize', layout);
+  addEventListener('keydown', onKey, true); chip.style.pointerEvents = 'auto'; chip.onclick = () => setView(tier ? stepView(viewOf(tier, help), 1) : 0); addEventListener('resize', layout);
   show(); if (tier) setTier(tier);
   return { setTier, setView, get view() { return viewOf(tier, help); }, tabs: { el: bar, items: tabEls, count: barN, hint: barHint }, setChain, get chain() { return chainOn(); }, get toolNames() { return toolNames; }, get rate() { return rate; }, get tier() { return tier; }, update, get dead() { return dead; }, get overlayMs() { return over; }, tracker, snapshot: () => cur, hud: { el: hudEl, tiles, state: hudSt, level: (k) => tiles[k].level, text: (k) => [tiles[k].b.firstChild.nodeValue, tiles[k].u.firstChild.nodeValue, tiles[k].l.firstChild.nodeValue], get traces() { return trOn(); }, setTraces: (v) => { tracesOn = !!v; show(); }, layout: () => ({ hud: HLof(host.clientWidth || innerWidth, host.clientHeight || innerHeight), geom: geomOf() }) } };
 }

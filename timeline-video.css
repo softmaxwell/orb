@@ -1,16 +1,1 @@
-/* the gameplay video beside / above the orb (timeline-video.js). main.hasvid is set only for sessions with a recorded video. */
-#stage { display:flex; flex-direction:column; flex:none; min-width:0; }
-#vidwrap { flex:none; background:#000; min-width:0; }
-#vidwrap[hidden] { display:none; }
-#vid { display:block; width:100%; height:auto; aspect-ratio:16/9; background:#000; object-fit:contain; }
-#vidnote { font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; padding:3px 8px; color:var(--dim); background:var(--panel); border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#vidnote.ok { color:#bfe9cc; } #vidnote.off { color:var(--acc); }
-/* narrow / short windows (1100x700): the video STACKS above the orb, the same width as the orb */
-main.hasvid #vidwrap { order:-1; width:var(--orb); }
-/* wide windows: the video sits NEXT to the orb; the left column grows by the video's width, the lanes keep the rest */
-@media (min-width:1400px) {
-  main.hasvid { --vidw:320px; grid-template-columns: calc(var(--orb) + var(--vidw)) minmax(0,1fr); }
-  main.hasvid #stage { flex-direction:row; }
-  main.hasvid #vidwrap { order:0; width:var(--vidw); align-self:flex-start; }
-}
-@media (min-width:1800px) { main.hasvid { --vidw:440px; } }
+/* the gameplay video beside the orb (timeline-video.js): its layout lives in timeline.css (#stagein, #vidpane, #vidwrap, #vidnote); body.novideo is set for sessions without a recorded video (the orb takes the stage alone). */
