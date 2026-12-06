@@ -107,7 +107,7 @@ function readHash() { try { const h = decodeURIComponent(location.hash.slice(1))
 function writeHash() { const o = {}; for (const k in P) if (P[k] !== DEFS[k].def) o[k] = P[k]; if (typeof E !== 'undefined' && E.spec) o.chain = { R0: E.R0, t: E.spec.map((q) => [q.band, q.k, q.rho, q.ph, q.wm, q.wr, q.ww, q.amp, q.on ? 1 : 0]) }; history.replaceState(null, '', Object.keys(o).length ? '#' + encodeURIComponent(JSON.stringify(o)) : location.pathname + location.search); }
 readHash(); { const sp = new URLSearchParams(location.search).get('spawn'); if (sp === 'deck' || sp === 'tip') P.spawn = sp; }
 const MINIMAL = minimalUi(location.search), MIN = MINIMAL ? applyMinimal(document, P, () => window.__overlay) : null;   // c2 Codex Glance #7: v2 default presentation = the orb + a tiny F3 hint unless ?ui=1
-const REPLAY_ON = !!new URLSearchParams(location.search).get('replay') && !window.__noReplay; if (REPLAY_ON) P.pattern = 'idle';   // a replay is the ONLY traffic: no synthetic events mixed in
+const REPLAY_ON = !!new URLSearchParams(location.search).get('replay') && !window.__noReplay; if (REPLAY_ON || window.__liveOn) P.pattern = 'idle';   // a replay is the ONLY traffic: no synthetic events mixed in
 
 // ---------------- UI (Adobe-style properties panel) ----------------
 const ui = {}, groupsEl = document.getElementById('groups'), helpEl = document.getElementById('help'), tipEl = document.getElementById('tip'), searchEl = document.getElementById('search');
@@ -166,7 +166,8 @@ const E = new WaveEngine(); if (TRUTH_Q) E.p.omegaIdle = 0; { const LQ = ladderO
 let editing = false, paused = false, hoverIdx = -1, drag = null, delCur = null;
 if (pendingChain) { try { E.importChain({ R0: pendingChain.R0, terms: pendingChain.t.map((a) => ({ layer: a[0], k: a[1], radius: a[2], phaseDeg: a[3], speed: a[4], read: a[5], write: a[6], tone: a[7], on: !!a[8] })) }); editing = true; } catch (e) {} }
 let cv = document.getElementById('cv'), orb = null, glMsg = '', W = 0, H = 0, DPR = 1, CAMD = 4;
-function resize() { W = stage.clientWidth; H = stage.clientHeight; DPR = TEST ? 1 : Math.min(2, window.devicePixelRatio || 1); cv.width = ov.width = Math.max(2, Math.round(W * DPR)); cv.height = ov.height = Math.max(2, Math.round(H * DPR)); }
+const DPRCAP = (() => { const v = +new URLSearchParams(location.search).get('dpr'); return v >= 0.5 && v <= 4 ? v : 2; })();   // ?dpr= caps the render scale (phone mode sets 1.5)
+function resize() { W = stage.clientWidth; H = stage.clientHeight; DPR = TEST ? 1 : Math.min(DPRCAP, window.devicePixelRatio || 1); cv.width = ov.width = Math.max(2, Math.round(W * DPR)); cv.height = ov.height = Math.max(2, Math.round(H * DPR)); }
 new ResizeObserver(resize).observe(stage); resize();
 const trafficOf = () => ({ pattern: P.pattern, readRate: Math.min(400, P.readRate / 12.5), writeRate: Math.min(400, P.writeRate / 12.5), period: P.period, NR: P.NR, NW: P.NW });
 function buildOrb() {
@@ -227,7 +228,7 @@ function update(dt) {
   E.freeze = editing;   // S21 r2: E.pen = the crest chain angle (WaveEngine.crestPen, set in step): the drawn tip is the crest of the sand bulge
   if (orb && orb.epiPush) E.p.epi = epiArm(orb.epiPush.arm);   // ?epipush=1 (S29): the events scale the chain's arms (waves.js EPI)
   E.extOm = orb && orb.armOmegas ? orb.armOmegas() : null; syncEngine(); const simLive = !paused || stepRun > 0;   // S16f (Codex 5): paused freezes the WHOLE sim (engine, surface, dots, shader time): orb.step is not called, the frozen snapshot is rendered; the step mode RESULT stage (stepRun) runs both for a moment
-  if (!paused) { if (REPLAY_ON && window.__replay) window.__replay.pump(dt); if (!REPLAY_ON) E.traffic(dt, P.pattern, P.readRate, P.writeRate); E.advance(dt); } else if (stepRun > 0) { E.advance(dt); stepRun -= dt; if (stepRun <= 0) cbEnd(); }   // step mode RESULT stage: let the wave run for a moment
+  if (!paused) { if (REPLAY_ON && window.__replay) window.__replay.pump(dt); if (!REPLAY_ON) E.traffic(dt, P.pattern, P.readRate, P.writeRate); if (window.__live) window.__live.pump(dt, E, orb); E.advance(dt); } else if (stepRun > 0) { E.advance(dt); stepRun -= dt; if (stepRun <= 0) cbEnd(); }   // step mode RESULT stage: let the wave run for a moment
   if (orb) { const ax0 = axisOf(P.chainYaw, P.chainPitch); orb.setAxis(ax0); E.layerFrac = orb.layerFrac ? orb.layerFrac() : null; E.layerTok = orb.layerTok ? orb.layerTok() : null; lastGeom = chainGeomNow(ax0); orb.setDriver(lastGeom); }
   const t0 = performance.now(); if (orb && simLive) orb.step(dt); if (orb && simLive && orb.armOmegas && E.extOm) E.syncOm(orb.armOmegas()); simMs = simMs * 0.9 + 0.1 * (performance.now() - t0);
   if (!dragging) {
@@ -470,7 +471,7 @@ const chainJSON = () => { const ob = E.exportChain(); ob.frame = { yaw: P.chainY
 function applyChainText(txt) { const a = txt.indexOf('{'), b = txt.lastIndexOf('}'); const ob = JSON.parse(txt.slice(a, b + 1)); E.importChain(ob); if (ob.frame) { for (const [id, v] of [['chainYaw', ob.frame.yaw], ['chainPitch', ob.frame.pitch], ['chainDir', ob.frame.dir], ['penAng', ob.frame.penDeg]]) if (v !== undefined && id in DEFS) { P[id] = v; syncUI(id); } } if (!editing) setEditing(true); selIdx = Math.min(selIdx, E.spec.length - 1); rebuildAll(); hist.checkpoint(); updHist(); writeHash(); toast('chain loaded: ' + E.spec.length + ' terms'); }
 let selIdx = 0, dragMode = 'tip', rowEls = [];
 const MODE_HINT = { tip: 'Drag a numbered dot: its arm follows the cursor (radius and phase). Hold Alt for free angles, otherwise phase snaps to 15°.', phase: 'Drag a dot: the arm turns, its radius stays. Hold Alt for free angles, otherwise phase snaps to 15°.', orient: 'Drag the N pin or the ring: re-aims the whole chain frame, which moves every wave.' };
-edEl.innerHTML = `<div class="ed-top"><b>Editing chain</b><button id="edUndo" title="Undo (Cmd-Z)">Undo</button><button id="edRedo" title="Redo (Shift-Cmd-Z)">Redo</button><span class="menuw"><button id="edShare">Share ▾</button><div id="edMenu"><button data-s="copy">Copy JSON</button><button data-s="paste">Paste JSON…</button><button data-s="claude">Copy for Claude</button><div id="edPasteBox" style="display:none"><textarea id="edPasteTa" rows="5" placeholder="paste chain JSON here"></textarea><button id="edApply">Apply</button></div></div></span></div>
+edEl.innerHTML = `<div class="ed-top"><b>Editing chain</b><button id="edUndo" title="Undo (Cmd-Z)">Undo</button><button id="edRedo" title="Redo (Shift-Cmd-Z)">Redo</button><span class="menuw"><button id="edShare">Share ▾</button><div id="edMenu"><button data-s="copy">Copy JSON</button><button data-s="paste">Paste JSON…</button><button data-s="claude">Copy for AI</button><div id="edPasteBox" style="display:none"><textarea id="edPasteTa" rows="5" placeholder="paste chain JSON here"></textarea><button id="edApply">Apply</button></div></div></span></div>
 <div class="ed-sec">Arms <span class="dim">click a chip, or a numbered dot on the orb</span></div><div id="strip" class="strip"></div>
 <div id="card"></div>
 <div class="ed-sec">Timeline <span class="dim">last 30 s, ticks = actions (read, write, in their own colours), click or drag to scrub</span></div>
@@ -508,7 +509,7 @@ function drawTl() {
 { const menu = $('edMenu'); $('edShare').onclick = (e) => { e.stopPropagation(); menu.classList.toggle('open'); }; document.addEventListener('click', (e) => { if (!menu.contains(e.target) && e.target.id !== 'edShare') { menu.classList.remove('open'); $('edPasteBox').style.display = 'none'; } });
   menu.querySelectorAll('[data-s]').forEach((b) => (b.onclick = async () => { const s = b.dataset.s;
     if (s === 'copy') { copyText(JSON.stringify(chainJSON(), null, 1), 'chain JSON copied'); menu.classList.remove('open'); }
-    else if (s === 'claude') { const ob = chainJSON(), bu = ob.budgets; copyText(`Tuned orb chain from the lab11 epicycle editor: ${ob.terms.length} terms, budgets core ${bu.core.toFixed(3)} / mantle ${bu.mantle.toFixed(3)} / crust ${bu.crust.toFixed(3)} (x R), chain frame yaw ${P.chainYaw} pitch ${P.chainPitch}, spin ${P.chainDir}.\n${JSON.stringify(ob)}`, 'copied: paste it to Claude'); menu.classList.remove('open'); }
+    else if (s === 'claude') { const ob = chainJSON(), bu = ob.budgets; copyText(`Tuned orb chain from the lab11 epicycle editor: ${ob.terms.length} terms, budgets core ${bu.core.toFixed(3)} / mantle ${bu.mantle.toFixed(3)} / crust ${bu.crust.toFixed(3)} (x R), chain frame yaw ${P.chainYaw} pitch ${P.chainPitch}, spin ${P.chainDir}.\n${JSON.stringify(ob)}`, 'copied: paste it to AI'); menu.classList.remove('open'); }
     else { try { applyChainText(await navigator.clipboard.readText()); menu.classList.remove('open'); } catch (e) { $('edPasteBox').style.display = 'block'; } } }));
   $('edApply').onclick = () => { try { applyChainText($('edPasteTa').value); $('edPasteBox').style.display = 'none'; menu.classList.remove('open'); } catch (e) { toast('bad chain JSON: ' + e.message); } }; }
 edEl.querySelectorAll('[data-t]').forEach((c) => c.addEventListener('change', () => { P[c.dataset.t] = c.checked ? 1 : 0; syncUI(c.dataset.t); writeHash(); }));

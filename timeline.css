@@ -68,7 +68,7 @@ body.details .pane #orbwrap { height:calc(100% - 24px); }
 #cap { position:absolute; left:14px; bottom:14px; max-width:calc(100% - 28px); padding:6px 14px; border-radius:20px; background:rgba(8,10,16,.78); color:#fff; font-size:calc(17px*var(--k)); font-weight:600; letter-spacing:.01em; backdrop-filter:blur(4px); border:1px solid rgba(255,255,255,.14); opacity:0; transform:translateY(4px); transition:opacity .18s, transform .18s; pointer-events:none; white-space:nowrap; }
 #cap.show { opacity:1; transform:none; } #cap.flash { border-color:var(--acc); }
 #cap i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:9px; background:var(--faint); vertical-align:0; }
-#cap.k-mining i, #cap.k-building i, #cap.k-crafting i { background:var(--acc); } #cap.k-think i { background:var(--read); } #cap.k-tool i { background:var(--write); }
+#cap.k-mining i, #cap.k-building i, #cap.k-crafting i { background:#d9cfc0; } #cap.k-think i { background:var(--read); } #cap.k-tool i { background:var(--write); }
 /* the cause-and-effect mark on the orb: one thin ring that opens from the sphere and fades (0.9 s), in the colour of the event. No glow, no fill, nothing new and bright. */
 #ring { position:absolute; left:50%; top:50%; width:70%; aspect-ratio:1; margin:-35% 0 0 -35%; border-radius:50%; border:2px solid currentColor; opacity:0; pointer-events:none; color:var(--acc); }
 #ring.go { animation:ringout .9s ease-out; }
@@ -91,7 +91,7 @@ body.novideo #nowcard { display:flex; }
 #ntxt { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
 #nhead { font-size:var(--t-body); font-weight:650; color:#fff; line-height:1.3; } #nhead .k { color:var(--acc); }
 .nl { display:flex; gap:10px; align-items:baseline; font-size:var(--t-body); line-height:1.35; color:var(--text); } .nl[hidden] { display:none; }
-.nl b { flex:none; width:50px; font-size:var(--t-label); font-weight:650; letter-spacing:.07em; text-transform:uppercase; color:var(--dim); }
+.nl span { white-space:pre-line; } .nl b { flex:none; width:50px; font-size:var(--t-label); font-weight:650; letter-spacing:.07em; text-transform:uppercase; color:var(--dim); }
 #nact { flex:none; display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:calc(250px*var(--k)); }
 button.big { font-size:calc(16px*var(--k)); padding:calc(13px*var(--k)) calc(20px*var(--k)); border-radius:10px; white-space:nowrap; }
 #tourbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; font-size:var(--t-small); color:var(--text); } #tourbar[hidden] { display:none; } #tourbar b { color:var(--acc); }
@@ -205,3 +205,8 @@ body.touring #ctl { pointer-events:none; opacity:.3; } body.touring #moments { p
 #payoff { position:absolute; inset:4px 18px 0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(8,10,16,.82); backdrop-filter:blur(3px); border-radius:12px; } #payoff[hidden] { display:none; }
 #payoff .pcard { max-width:680px; padding:24px 30px; text-align:center; background:var(--panel); border:1px solid #34405a; border-radius:14px; } #payoff p { margin:0 0 18px; font-size:calc(22px*var(--k)); line-height:1.4; font-weight:600; color:#fff; }
 #payoff .pbtns { display:flex; gap:14px; justify-content:center; }
+
+/* the one-time droplet label (the droplets themselves are the orb's own skin physics) */
+#dropnote { position:absolute; left:0; right:0; bottom:8px; text-align:center; font-style:normal; font-size:var(--t-label); color:var(--dim); opacity:0; transition:opacity .6s; pointer-events:none; z-index:4; }
+#dropnote.show { opacity:.9; }
+#nowcard .big { white-space:pre-line; }

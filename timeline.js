@@ -5,7 +5,7 @@
 // Orb: the embedded replay (index.html?v2=1&replay=<id>&sync=1) runs on the trace clock 1:1 (no idle compression) and is steered by postMessage {type:'orb-sync'};
 //   it answers {type:'orb-clock', t (the ENGINE's simulated time), wall (when it was read), playing, settling} every 100 ms. "orb synced" is green only when the AGE-COMPENSATED clock is within tolerance, not settling, same play state
 //   (timeline-ff.js syncVerdict). A seek rebuilds the state by fast-forward (replay.js); pause freezes it; the playhead waits for an orb that cannot keep up. Nothing here sends data off the machine.
-import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js'; import { createScrubVideo, scrubVideoStatus } from './timeline-scrubvid.js'; import * as ST from './timeline-story.js';
+import * as C from './timeline-core.js'; import * as F from './timeline-ff.js'; import { createVideo } from './timeline-video.js'; import { createScrubVideo, scrubVideoStatus } from './timeline-scrubvid.js'; import * as ST from './timeline-story.js'; import * as PT from './timeline-parts.js';
 const { ORB, fmt, fmtDur, kfmt, human } = C;
 const $ = (id) => document.getElementById(id), cv = $('cv'), cx = cv.getContext('2d'), mini = $('mini'), mx = mini.getContext('2d');
 const COL = { read: '#3ddfff', write: '#ff3ddf', acc: '#ffc446', dim: '#a4afc5', grid: '#1c2433', text: '#e8edf6', err: '#ff6b6b', bg: '#0e1219', row: '#0a0d14', trans: '#e8edf7' };
@@ -18,11 +18,11 @@ const STATE = C.STATE_COL;
 const TC = { read: '#3ddfff', write: '#ff3ddf', run: '#ffc446', other: '#8fa0bd' };
 const TOOL = { Bash: TC.run, Read: TC.read, Grep: TC.read, Glob: TC.read, LS: TC.read, Edit: TC.write, MultiEdit: TC.write, Write: TC.write, NotebookEdit: TC.write,
   Agent: TC.other, Task: TC.other, SendMessage: TC.other, tracker: TC.other, browser: TC.read, WebFetch: TC.read, WebSearch: TC.read, ToolSearch: TC.other, TodoWrite: TC.other, other: TC.other };
-const KIND = { movement: '#8fa0bd', mining: '#ffc446', building: '#ffdf8a', crafting: '#e0a030', combat: '#ff6b6b', chat: '#6b7890', think: '#ffffff' };
+const KIND = { movement: '#8fa0bd', mining: '#d9cfc0', building: '#cfc4b2', crafting: '#bfb19c', combat: '#ff6b6b', chat: '#6b7890', think: '#ffffff' };
 const MOMC = { burst: '#ffc446', thrash: '#ffc446', stuck: '#ff6b6b', errors: '#ff6b6b', idle: '#8d97ab' };
 const LABW = 170, PADR = 12, MINIH = 40;
 const VID = createVideo();
-let IX = null, E = null, S = null, ROWS = [], view = { a: 0, b: 1 }, play = { on: false, speed: 1, t: 0, last: 0 }, hover = null, W = 800, H = 600, dpr = 1;
+let P = null, partsOn = false, ckParts = false, IX = null, E = null, S = null, ROWS = [], view = { a: 0, b: 1 }, play = { on: false, speed: 1, t: 0, last: 0 }, hover = null, W = 800, H = 600, dpr = 1;
 let START = null, MS = [], EVS = [], DEF = null, sel = null, pins = { A: null, B: null, snapA: null, snapB: null }, tab = 'now', names = [], orbClk = null, restoring = false, pauseAdopt = false, lastSeekMs = 0;
 const nowAbs = () => performance.timeOrigin + performance.now();
 const PW = () => W - LABW - PADR;
@@ -73,7 +73,10 @@ let loadSeq = 0;
 async function load(id, h = null, auto = false) {
   const mine = ++loadSeq; const E1 = IX.sessions.find((s) => s.id === id), S1 = C.prep(await (await fetch(`timeline-data/${id}.json`)).json());
   if (mine !== loadSeq) return;   // threshold tl3 #6: a faster later pick wins; an older fetch finishing last never overwrites the session on screen
-  E = E1; S = S1;
+  E = E1; S = S1; P = null; partsOn = false; ckParts = false; 
+  if (PT.isGame(S) && S.replay) { const base = encodeURIComponent(S.replay); try { const r = await fetch(`parts-data/${base}.json`); if (r.ok) P = PT.loadParts(await r.json()); } catch (e) { P = null; }   // game sessions: the parts rows (body ticks, fast-brain marks, factory bursts) drive the narration, the live strip and the orb's ?parts=1
+    partsOn = !!P && new URLSearchParams(location.search).get('parts') !== '0'; if (partsOn) { for (const d of ['ck-parts', 'ck']) { try { const r = await fetch(`timeline-data/${d}/${base}.ck.json`); if (r.ok) { const j = await r.json(); if (j && j.done && j.cks && j.cks.length && (d === 'ck-parts' || j.parts)) { ckParts = true; break; } } } catch (e) { /* none */ } } }
+    if (mine !== loadSeq) return; }
   MS = C.moments(S); EVS = C.eventTimes(S, MS); DEF = C.interestingWindow(S); sel = null; pins = { A: null, B: null, snapA: null, snapB: null }; names = [];
   $('lane').textContent = C.sessionLabel(E).short + (S.clock.est_timing ? ' · est. timing' : '');   // screen-reader / test hook: the honest session class
   $('timingbadge').textContent = S.clock.est_timing ? 'estimated timing' : 'measured timing';
@@ -97,7 +100,7 @@ async function load(id, h = null, auto = false) {
 let orbReady = false, pinsPending = false, badSince = 0;
 function orbLoad(t = play.t) {   // a fresh orb page: no state from what was shown before; it fast-forwards to `from` itself (replay.js)
   orbReady = false; orbClk = null; lastSeekMs = performance.now(); $('orb').style.visibility = 'hidden'; setSync();   // hidden until the embed has loaded and its overlays are off: no flash of its own text
-  $('orb').src = `index.html?v2=1&replay=${encodeURIComponent(S.replay)}&sync=1&from=${t.toFixed(2)}&len=1000000&speed=${play.speed}&playing=${play.on ? 1 : 0}`;
+  $('orb').src = `index.html?v2=1&replay=${encodeURIComponent(S.replay)}&sync=1&from=${t.toFixed(2)}&len=1000000&speed=${play.speed}&playing=${play.on ? 1 : 0}${partsOn ? '&parts=1' : ''}`;   // game sessions embed the orb with ?parts=1 (the body push, the fast-brain shimmer, the factory churn); ?parts=0 on this page turns it off
 }
 $('orb').addEventListener('load', () => {
   try { const d = $('orb').contentDocument, st = d.createElement('style');   // the embed shows the orb only: its own text overlays (replay badge, debug chip, HUD) are hidden, so nothing prints over anything
@@ -126,8 +129,9 @@ function setSync() {
   const el = $('sync'); if (!orbReady || !orbClk) { el.className = 'off'; el.innerHTML = '<i></i>orb: loading the replay'; $('syncdetail').textContent = 'orb: loading the replay'; return; }
   const v = verdict(), c = orbClk, b = c.built;
   // how the orb got to this state, in plain words: a saved state is fetched and stepped on (exact), or the previous state was stepped on (exact); only a missing saved-state file ever gives "approximate"
-  const how = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
+  const how0 = b ? (b.exact ? (b.how === 'restore' ? `restored the saved state at ${Math.round(b.ckT)} s and stepped on to the playhead (exact)` : b.how === 'continue' ? 'stepped on from the previous state (exact)' : 'rebuilt from the session start (exact)') + (c.pre ? ` · ${c.pre.n} saved states, ${c.pre.mb} MB` : c.ck && c.ck.n > 1 ? ` · ${c.ck.n} states saved while replaying, ${c.ck.mb} MB` : '')
     : `APPROXIMATE: no saved-state file for this session, so the orb was rebuilt from only the previous ${Math.round(b.warm)} s of events (its swirl and colour history are not the true ones)`) : '';
+  const how = how0 && partsOn && !ckParts ? how0 + ' · APPROXIMATE for the parts view: there are no saved states for ?parts=1 yet, so a seek steps on from a warm-up and the parts motion (body pushes, shimmer, churn) before it is not the true one' : how0;
   const slow = play.on && c.playing && c.rate != null && c.asked > 1 && c.rate < 0.85 * c.asked ? `orb runs at ${c.rate.toFixed(1)}× (${c.asked}× asked): it takes every 1/60 s step, so this machine cannot go faster; the playhead follows it` : '';
   const scrubbing = SC.dragging && !restoring, svOn = scrubbing && SV.shown, msg = scrubbing ? (svOn ? scrubVideoStatus(play.t, SV.meta) : C.scrubStatus(play.t, c.scrub ? c.scrub.ckT : null)) : restoring ? 'capturing the pinned frames' : c.settling ? (c.ff && c.ff.fetching ? 'fetching the saved orb state' : `orb stepping to the playhead${c.ff ? ' · ' + Math.round(c.ff.progress * 100) + ' %' : ''}`) : v.ok ? (slow ? 'orb synced (slower than asked)' : 'orb synced') : v.why === 'behind' ? 'orb behind (slow machine: the playhead waits for it)' : v.why === 'stale' ? 'orb not answering' : 'orb re-syncing';
   $('orbwrap').classList.toggle('busy', !!c.settling && !scrubbing);   // meridian tl3 #1: while the orb is still stepping to the playhead its picture is dimmed (it shows an earlier moment)
@@ -428,6 +432,7 @@ function legend() {   // a full key: every colour on the lanes decodes here, in 
     + g(S.actions ? 'actions' : 'tools') + sw(COL.err, S.actions ? 'failed' : 'error') + (S.actions ? top(kinds, 5).map((k) => sw(KIND[k], k)).join('') : top(tl, 6).map((k) => sw(TOOL[k] || COL.dim, k)).join(''))
     + (S.activity ? g('intentions') + top(acts, 6).map((k) => sw(ACT[k] || COL.dim, human(k))).join('') + `<span class="note">strip:</span>` + sw(PROG.advancing, 'advancing') + sw(PROG.stuck, 'stuck') + sw(PROG.backtracking, 'backtracking') + `<span><span class="sh">▼</span>activity change</span>` : '')
     + (S.ratings ? g('perceived') + `<span title="each rated 60 s window">1 = thrash (frantic) … 7 = chill (calm)</span>` + `<button id="cav" class="small" style="padding:0 6px;font-size:11px;color:#ffb46b;border-color:#5a4020" title="AI raters under-report stuck; scatter is read inversely from the orb; hedging is not legible; timing is estimated">⚠ rater caveats</button>` + `<span><span class="sh" style="color:#e8edf7">●</span>log raters</span><span><span class="sh" style="color:${COL.acc}">◆</span>vision raters</span>` + sw(STATE.productive, 'productive') + sw(STATE.stuck, 'stuck') + sw(STATE.looping, 'looping') + sw(STATE.idle_waiting, 'idle') + sw(STATE.split, 'raters split') : '')
+    + (PT.isGame(S) ? g('on the orb') + `<span><svg viewBox="0 0 20 20" width="14" height="14" style="vertical-align:-2px;margin-right:4px"><circle cx="10" cy="10" r="3" fill="#04201a" opacity=".7"/><circle cx="10" cy="10" r="8" fill="none" stroke="#c4ecda" stroke-width="1.2"/></svg>a droplet = the world answered an action</span><span>the skin pushes out = the body acted</span>` + g('parts') + ['body', 'fast', 'router', 'mind'].map((k) => sw(PT.PART_COL[k], PT.PART_NAME[k] + ({ body: ' (its actions)', fast: ' (reflex decisions)', router: ' (programs, cards)', mind: ' (long model calls)' })[k])).join('') : '')
     + g('orb model') + C.ORB.map((o) => sw(o[3], o[1])).join('') + `<span class="note">radii = orb radii · puffs = colour puffs (1 ≈ the colour one full 20,000-token read or write leaves) · units = relative units · shaded = at rest · <span style="color:#ffb46b">⌇</span> a long pause was cut here · ⓘ explains a lane</span>`
     + (MS.length ? g('moments') + [...new Set(MS.slice(0, 6).map((m) => m.kind))].map((k) => sw(MOMC[k], C.MOMENT_KINDS[k])).join('') + `<span class="note">bars on the time axis (list: Moments tab)</span>` : '');
   if ($('cav')) $('cav').onclick = () => $('dlg').showModal();
@@ -536,6 +541,9 @@ function ringOrb(ev) {
   const nowM = performance.now(); if (nowM - lastRing < 350) return false; const k = ev.kind, col = k === 'call' ? (ev.read ? COL.read : COL.write) : k === 'tool' ? COL.write : (k === 'mining' || k === 'building' || k === 'crafting' || k === 'combat') ? COL.acc : null; if (!col) return false;
   lastRing = nowM; const r = $('ring'); r.style.color = col; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); return true;
 }
+// DROPLETS are real skin physics inside the orb (?parts=1: parts-orb.js DROP_PART rows, state s.prt.dr): a world action's result lands near the chain tip as a dimple and a spreading ripple. The timeline draws nothing of its own; it only shows the one-time label when the first real result arrives.
+let dropNoted = false;
+function noteDrop() { if (dropNoted) return; dropNoted = true; const n = $('dropnote'); n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 7000); }
 /* ONE LINK (pass 4): on a real action the orb's ring, the video's action label, the shared timecode and a tick on the activity strip all pulse in the same frame */
 let stripPulseAt = -1e9, stripPulseT = 0, lastTc = '', posterDone = false;
 function linkPulse(now) {
@@ -545,7 +553,8 @@ function linkPulse(now) {
 }
 function setPosters(id, ok) {
   const b = 'timeline-data/video/', on = ok && ST.hasVideo({ id }), p = $('orbposter'); posterDone = false;
-  if (on) { const u = b + 'poster-orb-' + id + '.jpg'; if (!p.src.endsWith(u)) p.src = u; p.classList.remove('gone'); $('vid').poster = b + 'poster-game-' + id + '.jpg'; }
+  if (on) { const u = b + 'poster-orb-' + id + '.jpg'; p.onerror = () => p.classList.add('gone'); if (!p.src.endsWith(u)) p.src = u; p.classList.remove('gone');   /* a session without an orb poster (no orb scrub video yet): hide it, the page waits for the live orb */
+    $('vid').poster = b + 'poster-game-' + id + '.jpg'; }
   else { p.classList.add('gone'); p.removeAttribute('src'); $('vid').removeAttribute('poster'); }
   $('orbwrap').classList.add('loading'); $('vidwrap').classList.add('loading');
 }
@@ -556,7 +565,9 @@ function loadFade() {
 
 function causeFrame(now) {
   const c = ST.captionAt(S, play.t); if ((c ? c.key : null) !== (lastCap ? lastCap.key : null)) { lastCap = c; showCap(c); }
-  if (play.on && prevPulseT != null) for (const ev of ST.eventsBetween(S, prevPulseT, play.t)) { pulseLane(ev.lane); if (ringOrb(ev)) linkPulse(now); }
+  if (play.on && prevPulseT != null) { const game = PT.isGame(S); for (const ev of ST.eventsBetween(S, prevPulseT, play.t)) { pulseLane(ev.lane); if (!(game && partsOn) && ringOrb(ev)) linkPulse(now); }
+    if (game && partsOn && PT.dropletsBetween(S, prevPulseT, play.t).length) { noteDrop(); linkPulse(now); }   // a game session: the world answering a real action = a droplet in the orb's skin (the ring is for sessions without a world)
+  }
   prevPulseT = play.t; loadFade();
   const tcs = fmt(play.t); if (tcs !== lastTc) { lastTc = tcs; $('tcv').textContent = tcs; }
   if (OPEN && !(play.t >= OPEN.t - 0.5 && play.t <= OPEN.t + OPEN.dur + 0.5)) OPEN = null;   // the opening clip is shown once, where it starts
@@ -567,22 +578,25 @@ function narrate() {
   let head, v, o, key;
   if (tour && tour.plan[tour.cur]) { const st = tour.plan[tour.cur], b = ST.beatAt(st.beats, play.t - st.t); head = `<span class="k">Step ${st.i + 1} / ${tour.plan.length}</span> · ${esc(st.caption)}`; v = b.v; o = b.o; }
   else if (OPEN) { const b = ST.beatAt(OPEN.beats, play.t - OPEN.t); head = `<span class="k">Right now</span> · ${esc(OPEN.title)}`; v = b.v; o = b.o; }
-  else { head = esc(ST.HOOK_SUB); v = S && S.video ? 'The label on the screen names each action as it happens.' : 'The list on the right shows what the agent is doing.'; o = 'A ring crosses the orb at each action, and it swells while the agent thinks.'; }
+  else { head = esc(ST.HOOK_SUB); v = S && S.video ? 'The label on the screen names each action as it happens.' : 'The list on the right shows what the agent is doing.'; o = PT.isGame(S) ? (partsOn ? 'The orb\'s skin pushes when the body acts, and a droplet lands when the world answers.' : 'The orb\'s skin pushes when the body acts.') : 'A ring crosses the orb at each action, and it swells while the agent thinks.'; }
+  const pn = PT.isGame(S) ? PT.partsAt(S, P, play.t) : null;   // a game session: the orb lines name what is ACTIVE by part, one part per line, from the real events at the playhead (never the mind alone); the explanation sits on its own line below
+  if (pn) { if (!tour && !OPEN) { head = '<span class="k">Right now</span> · what is active, by part'; v = PT.videoLineAt(S, play.t).text + (S && S.video ? '' : ' (from the action log)'); } o = pn.rows.join('\n') + (o && !/quiet|calm|no model call|no action/i.test(o) ? '\n' + o : ''); }
   key = head + '|' + v + '|' + o + '|' + (S && S.video ? 1 : 0); if (key === narrKey) return; narrKey = key;
   $('nhead').innerHTML = head; $('nvl').textContent = S && S.video ? 'Video' : 'Feed'; const nv = $('nvid'), no = $('norb'); nv.hidden = !v; no.hidden = !o; nv.lastChild.textContent = v || ''; no.lastChild.textContent = o || '';
 }
 // the plain live feed beside the orb when there is no video (generic tool names and activity labels only: no content)
 function nowCard() {
   const c = lastCap, m = C.readoutModel(S, play.t), items = ST.feedItems(S, play.t, 7), big = $('nowbig');
-  const age = (a) => (a < 1.5 ? 'now' : a < 90 ? Math.round(a) + ' s ago' : Math.round(a / 60) + ' min ago'), key = (c ? c.key : '') + '|' + (m.calls.live ? 1 : 0) + '|' + items.map((i) => i.text + Math.round(play.t - i.t)).join(',') + '|' + (m.act ? m.act.activity : '');
+  const pn = PT.isGame(S) ? PT.partsAt(S, P, play.t) : null, age = (a) => (a < 1.5 ? 'now' : a < 90 ? Math.round(a) + ' s ago' : Math.round(a / 60) + ' min ago'), key = (c ? c.key : '') + '|' + (m.calls.live ? 1 : 0) + '|' + items.map((i) => i.text + Math.round(play.t - i.t)).join(',') + '|' + (m.act ? m.act.activity : '') + '|' + (pn ? pn.text : '');
   if (key === nowKey) return; nowKey = key;
-  big.textContent = c ? c.text : m.calls.live ? 'thinking…' : 'between calls'; big.classList.toggle('idle', !c && !m.calls.live);
+  if (pn) { big.textContent = pn.rows.join('\n'); big.classList.toggle('idle', !pn.active.length); } else { big.textContent = c ? c.text : m.calls.live ? 'thinking…' : 'between calls'; big.classList.toggle('idle', !c && !m.calls.live); }
   $('feed').innerHTML = items.map((i) => `<li class="k-${i.kind}${i.fail ? ' fail' : ''}"><i></i><span class="ago">${age(play.t - i.t)}</span><span>${esc(i.text)}</span></li>`).join('') || '<li><span class="ago"></span><span>nothing yet</span></li>';
   $('nowwhy').textContent = (m.act ? 'Working on: ' + human(m.act.activity) + '. ' : '') + 'The orb swells while it thinks; cyan haze when it reads, magenta when it writes.';
 }
 // ---- the live strip under the narration: what the agent does (top) and how the orb responds (bottom), 16 s back and 8 s ahead of the playhead, drawn from the same data as the lanes
-const SH = 150, strip = $('strip'), sx = strip.getContext('2d'), SLAB = 132, SPAST = 16, SFUT = 8, OV0 = 98; let SW = 700, ovCache = null;
-function stripFit() { const dp = window.devicePixelRatio || 1; SW = Math.max(320, strip.clientWidth || 700); strip.width = Math.round(SW * dp); strip.height = Math.round(SH * dp); ovCache = null; }
+let SH = 150, OV0 = 98; const strip = $('strip'), sx = strip.getContext('2d'), SLAB = 132, SPAST = 16, SFUT = 8, PB0 = 92;   // a game session's strip is taller: the parts band (PB0..) sits between the orb row and the whole-session row
+ let SW = 700, ovCache = null;
+function stripFit() { SH = PT.isGame(S) ? 192 : 150; OV0 = SH - 52; strip.style.height = SH + 'px'; const dp = window.devicePixelRatio || 1; SW = Math.max(320, strip.clientWidth || 700); strip.width = Math.round(SW * dp); strip.height = Math.round(SH * dp); ovCache = null; }
 const stripT = (x) => { const pw = SW - SLAB - 14, t = play.t; return t - SPAST + (x - SLAB) / pw * (SPAST + SFUT); };
 const stripOvT = (x) => S.lo + Math.max(0, Math.min(1, (x - SLAB) / (SW - SLAB - 14))) * (S.hi - S.lo);
 const isBad = (e) => e.result === 'error' || e.result === 'cancelled' || e.result === 'timeout' || e.ok === false;
@@ -596,11 +610,23 @@ function overview(pw) {
   let mx = 0; for (const v of act) mx = Math.max(mx, v);
   return (ovCache = { id: S.id, pw, n, act, think, fail, mx: mx || 1 });
 }
+// the parts band (a game session): the four parts as four thin rows on the same 24 s window: body ticks (its actions), fast-brain marks (reflex decisions and fast calls), factory bursts (programs, cards), mind bars (deep / builder calls)
+function drawPartsBand(a, b, pw, XS) {
+  const rh = 10, rows = ['body', 'fast', 'router', 'mind'], inr = (t) => t >= a - 0.5 && t <= b + 0.5;
+  sx.fillStyle = COL.row; sx.fillRect(SLAB, PB0, pw, rh * 4 + 2); sx.font = `600 ${10.5 * uiK}px system-ui`;
+  rows.forEach((k, i) => { sx.fillStyle = PT.PART_COL[k]; sx.fillRect(14, PB0 + 2 + i * rh, 6, 6); sx.fillText(PT.PART_NAME[k], 26, PB0 + 9 + i * rh); });
+  sx.save(); sx.beginPath(); sx.rect(SLAB, PB0, pw, rh * 4 + 2); sx.clip();
+  const tick = (k, t, w, al) => { sx.fillStyle = PT.PART_COL[k]; sx.globalAlpha = al; sx.fillRect(XS(t) - 1, PB0 + 1 + rows.indexOf(k) * rh, w, rh - 2); sx.globalAlpha = 1; };
+  if (P) { for (const t of P.body) { if (t > b + 0.5) break; if (inr(t)) tick('body', t, 3, 0.95); } for (const t of P.fast) { if (t > b + 0.5) break; if (inr(t)) tick('fast', t, 3, 0.95); } for (const t of P.router) { if (t > b + 0.5) break; if (inr(t)) tick('router', t, 3, 0.55); } }
+  else for (const e of S.actions) { if (e.t > b) break; if (e.t >= a && e.kind !== 'think') tick('body', e.t, 3, 0.95); }
+  for (const c of S.calls) { if (c.t > b) break; const d = Math.max(0.3, +c.dur || 0); if (c.t + d < a) continue; const k = c.tier === 'fast' ? 'fast' : 'mind'; sx.fillStyle = PT.PART_COL[k]; sx.globalAlpha = k === 'mind' ? 0.8 : 0.45; sx.fillRect(XS(c.t), PB0 + 1 + rows.indexOf(k) * rh, Math.max(2, XS(c.t + d) - XS(c.t)), rh - 2); sx.globalAlpha = 1; }
+  sx.restore();
+}
 function drawStrip() {
   if (!S) return; const dp = window.devicePixelRatio || 1, w = SW, t = play.t, a = t - SPAST, b = t + SFUT, pw = w - SLAB - 14, XS = (u) => SLAB + (u - a) / (b - a) * pw, nowM = performance.now();
   sx.setTransform(dp, 0, 0, dp, 0, 0); sx.clearRect(0, 0, w, SH);
   sx.font = `600 ${13 * uiK}px system-ui`; sx.fillStyle = '#e8edf6'; sx.fillText('What it does', 14, 30); sx.fillText('The orb reacts', 14, 70); sx.fillText('Whole session', 14, OV0 + 26);
-  sx.font = `${11 * uiK}px system-ui`; sx.fillStyle = COL.dim; sx.fillText(S.actions ? 'actions + thinking' : 'tools + thinking', 14, 44); sx.fillText('swell + ripple', 14, 84 - 4); sx.fillText('red = failed', 14, OV0 + 42);
+  sx.font = `${11 * uiK}px system-ui`; sx.fillStyle = COL.dim; sx.fillText(S.actions ? 'actions + thinking' : 'tools + thinking', 14, 44); sx.fillText(PT.isGame(S) ? 'swell + skin' : 'swell + ripple', 14, 84 - 4); sx.fillText('red = failed', 14, OV0 + 42);
   sx.fillStyle = COL.row; sx.fillRect(SLAB, 6, pw, 40); sx.fillRect(SLAB, 52, pw, 28);
   sx.save(); sx.beginPath(); sx.rect(SLAB, 0, pw, 90); sx.clip();
   const keep = (e0, e1) => e1 >= a && e0 <= b;
@@ -611,9 +637,10 @@ function drawStrip() {
   for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'push', a + x / pw * (b - a)); sx.lineTo(SLAB + x, 80 - 24 * Math.max(0, Math.min(1, (v || 0) / hi))); } sx.lineTo(SLAB + pw, 80); sx.closePath(); sx.fillStyle = 'rgba(255,61,223,.30)'; sx.fill();
   sx.beginPath(); for (let x = 0; x <= pw; x += step) { const v = C.orbVal(S, 'surfE', a + x / pw * (b - a)), y = 80 - 24 * Math.sqrt(Math.max(0, Math.min(1, (v || 0) / hs))); x ? sx.lineTo(SLAB + x, y) : sx.moveTo(SLAB, y); } sx.strokeStyle = 'rgba(232,237,246,.9)'; sx.lineWidth = 1.5; sx.stroke();
   const age = nowM - stripPulseAt;
-  if (age < 800) { const k = age / 800, x = XS(stripPulseT); sx.strokeStyle = `rgba(255,196,70,${(1 - k).toFixed(3)})`; sx.lineWidth = 2; sx.beginPath(); sx.arc(x, 20, 6 + 20 * k, 0, 6.3); sx.stroke(); sx.fillStyle = `rgba(255,196,70,${(0.9 * (1 - k)).toFixed(3)})`; sx.fillRect(x - 2, 4, 4, 82); }
+  if (age < 800) { const k = age / 800, x = XS(stripPulseT); sx.strokeStyle = `rgba(196,236,218,${(1 - k).toFixed(3)})`; sx.lineWidth = 2; sx.beginPath(); sx.arc(x, 20, 6 + 20 * k, 0, 6.3); sx.stroke(); sx.fillStyle = `rgba(196,236,218,${(0.5 * (1 - k)).toFixed(3)})`; sx.fillRect(x - 2, 4, 4, 82); }
   sx.restore();
-  const px = XS(t); sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(px, 2); sx.lineTo(px, 90); sx.stroke(); sx.fillStyle = COL.acc; sx.font = '600 11px system-ui'; sx.fillText('now', px + 5, 16);
+  if (PT.isGame(S)) drawPartsBand(a, b, pw, XS);
+  const px = XS(t); sx.strokeStyle = COL.acc; sx.lineWidth = 2; sx.beginPath(); sx.moveTo(px, 2); sx.lineTo(px, PT.isGame(S) ? OV0 - 4 : 90); sx.stroke(); sx.fillStyle = COL.acc; sx.font = '600 11px system-ui'; sx.fillText('now', px + 5, 16);
   /* the whole-session row: density, thinking, failures, key moments, the playhead and the 24 s window above */
   const o = overview(pw), y1 = SH - 8, hmax = 34, bw = pw / o.n; sx.fillStyle = COL.row; sx.fillRect(SLAB, OV0 + 4, pw, SH - OV0 - 8);
   for (let k = 0; k < o.n; k++) { const x = SLAB + k * bw, hh = Math.sqrt(o.act[k] / o.mx) * hmax; if (o.think[k] > 0.02) { sx.fillStyle = `rgba(255,61,223,${(0.18 + 0.5 * o.think[k]).toFixed(3)})`; sx.fillRect(x, y1 - 5, Math.ceil(bw), 5); } if (hh > 0.5) { sx.fillStyle = 'rgba(255,196,70,.75)'; sx.fillRect(x, y1 - 7 - hh, Math.max(1, Math.ceil(bw) - 0.5), hh); } if (o.fail[k]) { sx.fillStyle = COL.err; sx.fillRect(x, OV0 + 8, Math.max(2, Math.ceil(bw)), 6); } }
@@ -691,7 +718,7 @@ window.addEventListener('resize', () => { orbSize(); if (S) { layout(); orbSize(
 (async () => {
   IX = await (await fetch('timeline-data/index.json')).json(); orbSize();
   for (const s of IX.sessions) { const l = C.sessionLabel(s); $('pick').add(new Option(l.short + (s.est_timing ? ' · est. timing' : ''), s.id)); }
-  const h = C.parseHash(location.hash), qp = new URLSearchParams(location.search), q = qp.get('s'), want = h.s || q || (IX.sessions.some((s) => s.id === ST.DEFAULT_SESSION) ? ST.DEFAULT_SESSION : null);   // no link: open on the best story (recorded gameplay)
+  const h = C.parseHash(location.hash), qp = new URLSearchParams(location.search), q = qp.get('s'), want = h.s || q || ((ST.DEFAULT_ORDER || [ST.DEFAULT_SESSION]).find((id) => IX.sessions.some((s) => s.id === id)) || null);   // no link: open on the best story (recorded gameplay)
   if (want && IX.sessions.some((s) => s.id === want)) $('pick').value = want;
   if (qp.get('details')) setDetails(true);
   $('pick').onchange = () => { $('pick').blur(); pickSession($('pick').value); };   // threshold tl3 #3: focus leaves the list, so Space / Home / arrows work at once
