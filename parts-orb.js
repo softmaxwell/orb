@@ -56,14 +56,14 @@ export function dropletRows(events, t0, clockS = Infinity) {
 //   dimple  -dep exp(-theta^2 / 2 sig^2) rise(age) exp(-age / tauD): the cavity opens in ~0.07 s and fills;  ripple  amp g(theta) exp(-age / tauR) exp(-((theta - c age) / w)^2 / 2) cos(k (theta - c age)): a short packet (a crest and a trough either side) at the front theta = c age, spreading as 1 / sqrt(1 + 3 theta).
 //   a FAILED result is duller and flatter: a lower, broader dimple that is gone fast, a weak short ripple. No colour here (the skin's own light shades it), nothing but height.
 export const DROP = {
-  ok: { sig: 0.14, dep: 0.06, amp: 0.045, k: 15, w: 0.22, c: 1.6, tauD: 0.55, tauR: 1.3, life: 3.2 },
-  bad: { sig: 0.26, dep: 0.026, amp: 0.009, k: 9, w: 0.3, c: 1.2, tauD: 0.32, tauR: 0.5, life: 1.8 },
+  ok: { sig: 0.13, dep: 0.1, amp: 0.11, k: 12, w: 0.18, c: 1.3, tauD: 0.25, tauR: 0.36, life: 1.6, rb: 0.45, tr: 0.34, reach: 1.1 },
+  bad: { sig: 0.22, dep: 0.026, amp: 0.008, k: 9, w: 0.2, c: 0.8, tauD: 0.2, tauR: 0.22, life: 1.0, rb: 0, tr: 0.2, reach: 0.5 },
   max: 10, depth: [1, 0.35, 0],   // active droplets at most; the share of the skin height the dots at rho 1 / .75 / .5 take
   off: [0.08, 0.28],   // the impact lies this far (rad) from the tip, at a direction hashed from the result's number
 };
 export const dropH = (P, th, a) => {
-  const rise = Math.min(1, a / 0.07), dim = -P.dep * Math.exp(-th * th / (2 * P.sig * P.sig)) * rise * rise * (3 - 2 * rise) * Math.exp(-a / P.tauD);
-  const x = th - P.c * a, rip = P.amp * Math.exp(-a / P.tauR) * Math.exp(-x * x / (2 * P.w * P.w)) * Math.cos(P.k * x) * Math.min(1, th / 0.25) / Math.sqrt(1 + 3 * th) * Math.min(1, a / 0.12);
+  const rise = Math.min(1, a / 0.07), dim = -P.dep * Math.exp(-th * th / (2 * P.sig * P.sig)) * rise * rise * (3 - 2 * rise) * Math.exp(-a / P.tauD) + P.rb * P.dep * Math.exp(-th * th / (2 * P.sig * P.sig)) * Math.exp(-(((a - P.tr) / 0.1) ** 2) / 2);
+  const x = th - P.c * a, rip = P.amp * Math.exp(-a / P.tauR) * Math.exp(-x * x / (2 * P.w * P.w)) * Math.cos(P.k * x) * Math.min(1, th / 0.25) / Math.sqrt(1 + 3 * th) * Math.min(1, a / 0.12) * Math.exp(-((th / P.reach) ** 4));
   return dim + rip;
 };
 export function createDrops() {
