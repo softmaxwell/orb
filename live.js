@@ -7,12 +7,13 @@
 // PRIVACY: parseFrame() keeps a WHITELIST of fields with enum-checked strings and numbers only. A text field (or any other) never survives; tool names are short [a-z0-9_-] tokens, else 'other'.
 // SIZES AND TIMINGS ONLY. Pure (no DOM) except boot(), which runs only in a page with ?live=. Tested in Node (live.test.mjs).
 import { createPartsSource, AMP } from './parts-orb.js';
-export const TYPES = ['voice', 'call', 'memory', 'router', 'factory', 'fast', 'action', 'result'];
+export const TYPES = ['voice', 'call', 'memory', 'router', 'factory', 'fast', 'action', 'result', 'move'];
 const ENUM = {
   voice: { state: ['speaking', 'listening', 'idle'] }, call: { tier: ['fast', 'deep', 'builder'], purpose: ['reply', 'plan', 'reflect', 'backlog'], phase: ['start', 'end'] },
   memory: { op: ['read', 'write'] }, router: { event: ['turn', 'route', 'handoff'] }, factory: { event: ['job_start', 'job_end'] }, fast: { kind: ['ack', 'filler', 'judge'] },
+  move: { kind: ['push', 'pulse', 'wave', 'spin', 'shake', 'dance'] },   // 12-07 MOVE: Con moves her own orb on purpose (a tool she calls); every kind is made of REAL forces (surface pushes, the router churn), never a canned animation
 };
-const NUM = { voice: ['level'], call: ['prefill', 'cached', 'output', 'dur_s'], memory: ['bytes'] };
+const NUM = { voice: ['level'], call: ['prefill', 'cached', 'output', 'dur_s'], memory: ['bytes'], move: ['strength', 'dur_s'] };
 const BOOL = { memory: ['ok'], factory: ['ok'], result: ['ok'] };
 const num = (x, lo, hi) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : undefined);
 // parseFrame(frame) -> a clean event {type, t, ...whitelisted} | {type:'unknown', raw: <type name or '?'>} | null (not JSON / not an object)
@@ -24,6 +25,7 @@ export function parseFrame(frame) {
   for (const [k, vals] of Object.entries(ENUM[type] || {})) if (typeof o[k] === 'string' && vals.includes(o[k])) e[k] = o[k];
   for (const k of NUM[type] || []) { const v = num(o[k], 0, k === 'level' ? 1 : 1e9); if (v !== undefined) e[k] = v; }
   for (const k of BOOL[type] || []) if (typeof o[k] === 'boolean') e[k] = o[k];
+  if (type === 'move' && Array.isArray(o.dir) && o.dir.length === 3 && o.dir.every((v) => typeof v === 'number' && Number.isFinite(v)) && Math.hypot(...o.dir) > 1e-6) e.dir = o.dir.map((v) => Math.max(-1, Math.min(1, v)));
   if ((type === 'action') && typeof o.tool === 'string') e.tool = /^[A-Za-z0-9_-]{1,24}$/.test(o.tool) ? o.tool : 'other';
   return e;
 }
@@ -34,6 +36,7 @@ export const LAWS = {
   listenPulse: { gap: 0.5, min: 0.12, tok: [15, 90] },   // listening: a small read pulse at most every gap s while the owner's level > min
   thinking: { up: 0.08, down: 0.6, router: 1, bright: 1.3, tier: { fast: 0.7, deep: 1, builder: 1 }, tokBoost: 0.25, stale: 90, minDur: 1 },   // THINKING: from call phase:start to phase:end (or dur_s of a one-shot call, min minDur) a distinct state: the inner churn (router row) + a brightness-from-within swell, onset ~up s (<200 ms), release ~down s; strength by tier, +tokBoost by fresh prefill
   rowKeep: 130, kick: { action: 0.9, result: 0.5, resultFail: 0.15 },
+  move: { w: 2.5, soul: 0.8, dur: [0.5, 10], def: { push: 0.4, pulse: 3, wave: 2.4, spin: 4, shake: 1.2, dance: 6 }, maxPush: 80, pulseHz: 1.5, beat: 0.5, waveStep: 0.15, shakeStep: 0.12 },   // MOVE: push weight at strength 1 (x soul in the calm view), duration range and default per kind (s), the cap on pushes per move, rhythms (Hz / s)
   breath: { period: 6, bright: 0.1, shimmer: 0.07, tok: 12, dur: 3, quiet: 0.05 },   // IDLE BREATH (owner 12-06: the orb must never look dead): when nothing else drives it, a slow breath every period s (brightness + faint shimmer + a tiny inner swell); any real activity takes over
 };
 // SOUL (the calm presentation, on by default with ?live=): the deformation is capped so the orb stays a round liquid ball. tokens are compressed (cap x tanh(tok / cap)) before they reach the engine, so a 9000-token read is a gentle swell, never a lobe;
@@ -49,6 +52,21 @@ export function createLive(opts = {}) {
   const calm = opts.calm || null, cap = (k, tok, think) => (calm ? squash(tok, think ? calm.capT : k === 'R' ? calm.capR : calm.capW) : tok);
   const at = (dt, k, tok, dur, agent, think) => sched.push({ at: clock + dt, k, tok: cap(k, tok, think), dur, agent });
   const agentOf = (tk, pre, ca, out, id, dur) => ({ tool: null, turnKind: tk, tools: [], prefill: pre, cached: ca, output: out, call: { id, t: 0, dur, prefill: pre, cached: ca, output: out, tools: [] } });
+  let mv = [];   // MOVE: the queued forces of Con's current gesture [{ at, dir, w, dur } | { at, spin }], in clock order; a new move replaces the rest of the old one
+  function moveOf(ev) {
+    const M = LAWS.move, kind = ev.kind || 'push', s = ev.strength === undefined ? 0.7 : ev.strength, W = s * M.w * (calm ? M.soul : 1), D = Math.max(M.dur[0], Math.min(M.dur[1], ev.dur_s || M.def[kind])), out = [];
+    const P = (at, d, w = W, dur = 0.25) => { if (out.length < M.maxPush && at <= D) out.push({ at: clock + at, dir: d, w, dur }); };
+    const ring = (a, y = 0) => [Math.cos(a), y, Math.sin(a)];
+    if (kind === 'push') P(0, ev.dir || [0, 0, 1], W, 0.35);
+    else if (kind === 'pulse') { const T = 1 / M.pulseHz; for (let t = 0; t <= D; t += T) { P(t, [0, 1, 0]); P(t, [0, -1, 0]); P(t + T / 2, [1, 0, 0]); P(t + T / 2, [-1, 0, 0]); } }
+    else if (kind === 'wave') { let k = 0; for (let t = 0; t <= D; t += M.waveStep) P(t, ring(k++ * Math.PI / 4), W * 0.8, 0.2); }
+    else if (kind === 'shake') { let k = 0; for (let t = 0; t <= D; t += M.shakeStep) P(t, [k++ % 2 ? 1 : -1, 0, 0.3], W * 0.6, 0.12); }
+    else if (kind === 'spin') { for (let t = 0; t <= D; t += 1) out.push({ at: clock + t, spin: Math.min(1, s) }); }
+    else if (kind === 'dance') { const steps = [[0, 1, 0], [-1, 0.3, 0.3], [0, 1, 0], [1, 0.3, 0.3], [-0.7, -0.7, 0.2], [0.7, -0.7, 0.2], [0, 1, 0.4], [0, -1, 0.4]]; let k = 0;
+      for (let t = 0; t <= D; t += M.beat) { P(t, steps[k % steps.length], W, 0.2); if (k % 4 === 3) { P(t + M.beat / 2, [1, 0, 0], W * 0.7); P(t + M.beat / 2, [-1, 0, 0], W * 0.7); } k++; }
+      for (let t = 0; t <= D; t += 1) out.push({ at: clock + t, spin: Math.min(1, s * 0.6) }); }
+    return out.sort((a, b) => a.at - b.at);
+  }
   function ingest(ev) {
     if (!ev) return; if (ev.type === 'unknown') { unknown[ev.name] = (unknown[ev.name] || 0) + 1; counts.unknown = (counts.unknown || 0) + 1; return; }
     counts[ev.type] = (counts[ev.type] || 0) + 1;
@@ -67,12 +85,14 @@ export function createLive(opts = {}) {
         break; }
       case 'memory': { const tok = Math.round((ev.bytes || 0) / LAWS.bytesPerTok); if (ev.op === 'write') at(0, 'W', Math.max(LAWS.writeLo, tok), 0.8, agentOf('mem', 0, 0, tok, `m${++n}`, 0.8)); else at(0, 'R', Math.max(LAWS.readLo, tok), 0.8, agentOf('mem', tok, 0, 0, `m${++n}`, 0.8)); break; }
       case 'router': case 'factory': case 'fast': { const sub = ev.event || ev.kind, w = (PARTS_ROW[ev.type] || {})[sub]; if (w) { rows.push([clock, ev.type === 'fast' ? 1 : 2, ev.type === 'factory' && sub === 'job_end' && ev.ok === false ? 1 : w, 0]); dirty = true; } break; }
+      case 'move': mv = moveOf(ev); break;
       case 'action': if (opts.kick) opts.kick(calm ? calm.kick : LAWS.kick.action); break;
       case 'result': if (opts.droplet && opts.droplet({ ok: ev.ok !== false })) break; if (opts.kick) opts.kick(ev.ok === false ? LAWS.kick.resultFail : LAWS.kick.result); break;
     }
   }
   function pump(dt, E, orb) {
     if (!(dt >= 0)) return 0; clock += dt; vAge += dt;
+    while (mv.length && mv[0].at <= clock) { const m = mv.shift(); if (m.spin !== undefined) { rows.push([clock, 2, m.spin, 0]); dirty = true; } else if (opts.push) opts.push(m.dir, m.w, m.dur); else if (opts.kick) opts.kick(m.w); }   // MOVE: Con's gesture, force by force
     const tgt = vAge > LAWS.voiceStale ? 0 : vTarget; speak = level(speak, vState === 'speaking' ? tgt : 0, dt); listen = listen + ((vState === 'listening' ? tgt : 0) - listen) * (1 - Math.exp(-dt / LAWS.listenTau));
     { const T = LAWS.thinking; let want = 0;
       for (const [k, v] of pend) { if (clock - v.at > T.stale) { pend.delete(k); continue; } want = Math.max(want, Math.min(1, (T.tier[v.tier] || 1) + T.tokBoost * Math.min(1, v.fresh / 8000))); }
@@ -107,7 +127,7 @@ export function boot(win = window) {
   const phone = !!win.__phone || phoneOf(win.location.search, {});   /* index.html sets __phone (auto rule incl. touch-only); phoneOf here covers ?phone=1 when the flag is missing */   /* soul view: the default whenever ?live= is set; ?soul=0 gives the full workbench page back */
   const dash = () => win.__dash, orbOf = () => { const d = dash(); return d && d.orb; };
   let lastRest = -1; const bright = (v) => { const d = dash(); if (!d || !d.set) return; const r = +(1 + SOUL.bright * v).toFixed(2); if (Math.abs(r - lastRest) >= 0.02) { lastRest = r; d.set('rest', r); } };
-  const lv = createLive({ kick: (w) => { const o = orbOf(); return !!(o && o.parts && o.parts.kick(w)); }, droplet: (a) => { const o = orbOf(); return !!(o && o.parts && typeof o.parts.drop === 'function' && o.parts.drop(a.ok ? 1 : 0.3)); }, calm: soul ? SOUL : null, bright: soul ? bright : null });
+  const lv = createLive({ kick: (w) => { const o = orbOf(); return !!(o && o.parts && o.parts.kick(w)); }, push: (d, w, dur) => { const o = orbOf(); return !!(o && o.parts && typeof o.parts.push === 'function' && o.parts.push(d, w, dur)); }, droplet: (a) => { const o = orbOf(); return !!(o && o.parts && typeof o.parts.drop === 'function' && o.parts.drop(a.ok ? 1 : 0.3)); }, calm: soul ? SOUL : null, bright: soul ? bright : null });
   AMP.fast = Math.max(AMP.fast, soul ? SOUL.voiceAmp : LAWS.voiceAmp);   /* live: her voice is the main skin motion, so the shimmer is taller (R) than the replay's rare acks (page-local: this module instance is the page's) */
   win.__live = lv; const doc = win.document, chip = doc.createElement('div'); chip.id = 'livechip'; chip.style.cssText = soul ? 'position:fixed;right:14px;bottom:14px;z-index:9;width:7px;height:7px;border-radius:50%;pointer-events:none;opacity:.55;background:#8a96a3;transition:background .4s' : 'position:fixed;top:8px;right:10px;z-index:9;font:11px/1.2 monospace;color:#cfd8dc;background:rgba(10,14,18,.55);padding:3px 8px;border-radius:9px;pointer-events:none;opacity:.85';
   if (soul) { win.__soul = true; const st = doc.createElement('style'); st.append((phone ? 'html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}#app{height:100vh;height:100dvh!important}#livechip{width:11px!important;height:11px!important;right:calc(14px + env(safe-area-inset-right))!important;bottom:calc(14px + env(safe-area-inset-bottom))!important;opacity:.8!important}' : '') + 'html,body{background:#0d0f14!important}#app{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}#panel,#ov,#hud,#tip,#dbgchip,#replaybadge,#f3hint,#toast,#btbadge,#edBanner,#vtip,#tlink{display:none!important}'); (doc.head || doc.documentElement).appendChild(st);
