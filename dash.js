@@ -215,6 +215,22 @@ function rotateScreen(ry, rx, rz = 0) {   // ry: about the screen's vertical axi
 const VIEW_IDS = ['yaw', 'tilt', 'roll', 'zoom'];
 const syncView = () => VIEW_IDS.forEach(syncUI);
 let wy = 0, wx = 0, dragging = false, lastMove = 0;
+// SOUL FACE (12-08, state legibility): in the soul view the camera turns, slowly, so the chain tip (where every result droplet lands and every wave starts) sits FACE_DEG off the view axis toward the viewer, on the same side of the screen it already is (a pure tumble about an in-screen axis: no roll). Camera only: the sim, the tip and the droplets are untouched (truthful). The tip direction is low-passed (FACE.tauDir) so the view follows where the tip LIVES, not its every swing; a user drag pauses it for FACE.hold s. ?soulface=<deg> sets the angle, ?soulface=off disables it.
+const FACE = (() => { const v = new URLSearchParams(location.search).get('soulface'); return { on: v !== 'off' && v !== '0', deg: v && isFinite(+v) && +v > 0 ? +v : 38, tau: 2.2, tauDir: 1.5, hold: 6 }; })();
+let faceDir = null;
+function soulFace(dt) {
+  if (!FACE.on || !window.__soul || !orb || !orb.tipDir || !(dt > 0)) return; if (performance.now() - lastMove < FACE.hold * 1000) return;
+  const d = orb.tipDir(); if (!d || !d.every(Number.isFinite)) return;
+  if (!faceDir) faceDir = d.slice(); else { const k = 1 - Math.exp(-dt / FACE.tauDir); for (let i = 0; i < 3; i++) faceDir[i] += (d[i] - faceDir[i]) * k; }
+  const l = Math.hypot(...faceDir); if (l < 1e-3) return; const f = faceDir.map((x) => x / l), M = viewMat();
+  const v = [0, 1, 2].map((r) => M[r][0] * f[0] + M[r][1] * f[1] + M[r][2] * f[2]);   // the tip direction in view space (+z = toward the viewer)
+  const cur = Math.acos(Math.max(-1, Math.min(1, v[2]))), tgt = FACE.deg * D2R, err = cur - tgt; if (Math.abs(err) < 0.004) return;
+  const h = Math.hypot(v[0], v[1]); const ax = h > 1e-4 ? [v[1] / h, -v[0] / h] : [1, 0];   // the in-screen axis perpendicular to the tip's screen azimuth: turning about it moves the tip toward / away from the view axis only
+  const a = err * (1 - Math.exp(-dt / FACE.tau));   // rotate v toward +z by a: rotation about (ax.x, ax.y, 0) by +a brings v's in-plane part toward the viewer
+  const c = Math.cos(a), sn = Math.sin(a), x = ax[0], y = ax[1];   // Rodrigues, axis (x, y, 0)
+  const R = [[c + x * x * (1 - c), x * y * (1 - c), y * sn], [x * y * (1 - c), c + y * y * (1 - c), -x * sn], [-y * sn, x * sn, c]];
+  setFromMat(mul3(R, M));
+}
 
 
 // the page's arm config comes from fluid-gpu.js (epiphasor default 0): unless ?epiphasor= is given, the engine's own default (EPI.phasor 1: a write moves the write axis) applies. Cached by identity.
@@ -235,6 +251,7 @@ function update(dt) {
     if (Math.abs(wy) + Math.abs(wx) > 0.01) { rotateScreen(wy * dt, wx * dt); const d = Math.exp(-3 * dt); wy *= d; wx *= d; } else wy = wx = 0;
     if (P.auto) P.yaw = wrap180(P.yaw + P.spin * dt / D2R);
   }
+  if (!dragging) soulFace(dtRaw);
   syncT += dt; if (syncT > 0.15) { syncT = 0; if (!dragging) { syncUI('yaw'); syncUI('tilt'); syncUI('roll'); } }
 }
 const noteEl = document.createElement('div'); noteEl.style.cssText = 'position:absolute;left:8px;bottom:8px;max-width:60%;font:11px/1.3 monospace;color:#f3b8a8;background:rgba(18,10,10,.6);padding:2px 6px;border-radius:3px;pointer-events:none;z-index:6;display:none'; stage.appendChild(noteEl);

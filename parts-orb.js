@@ -56,7 +56,7 @@ export function dropletRows(events, t0, clockS = Infinity) {
 //   dimple  -dep exp(-theta^2 / 2 sig^2) rise(age) exp(-age / tauD): the cavity opens in ~0.07 s and fills;  ripple  amp g(theta) exp(-age / tauR) exp(-((theta - c age) / w)^2 / 2) cos(k (theta - c age)): a short packet (a crest and a trough either side) at the front theta = c age, spreading as 1 / sqrt(1 + 3 theta).
 //   a FAILED result is duller and flatter: a lower, broader dimple that is gone fast, a weak short ripple. No colour here (the skin's own light shades it), nothing but height.
 export const DROP = {
-  ok: { sig: 0.13, dep: 0.1, amp: 0.11, k: 12, w: 0.18, c: 1.3, tauD: 0.25, tauR: 0.36, life: 1.6, rb: 0.45, tr: 0.34, reach: 1.1 },
+  ok: { sig: 0.13, dep: 0.1, amp: 0.11, k: 12, w: 0.18, c: 1.3, tauD: 0.25, tauR: 0.55, life: 2.2, rb: 0.45, tr: 0.34, reach: 1.1 },
   bad: { sig: 0.22, dep: 0.026, amp: 0.008, k: 9, w: 0.2, c: 0.8, tauD: 0.2, tauR: 0.22, life: 1.0, rb: 0, tr: 0.2, reach: 0.5 },
   max: 10, depth: [1, 0.35, 0],   // active droplets at most; the share of the skin height the dots at rho 1 / .75 / .5 take
   off: [0.08, 0.28],   // the impact lies this far (rad) from the tip, at a direction hashed from the result's number
@@ -70,16 +70,16 @@ export function createDrops() {
   let L = [], n = 0;   // L: { x, y, z (unit impact direction), a (age s), b (1 = failed) }
   const hash = (k) => { let h = Math.imul(k + 1, 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
   return {
-    spawn(dir, w) {   // dir = the unit tip direction
+    spawn(dir, w, g = 1, sl = 1) {   // dir = the unit tip direction; g / sl (12-08 soul view only, default 1 = the replay's droplet unchanged and its state format too): the height gain and the slow-down of the droplet's clock
       const l = Math.hypot(dir[0], dir[1], dir[2]) || 1, d = [dir[0] / l, dir[1] / l, dir[2] / l], r = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
       let e1 = [d[1] * r[2] - d[2] * r[1], d[2] * r[0] - d[0] * r[2], d[0] * r[1] - d[1] * r[0]]; const le = Math.hypot(e1[0], e1[1], e1[2]) || 1; e1 = e1.map((v) => v / le);
       const e2 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]], ph = 6.2831853 * hash(2 * n), off = DROP.off[0] + (DROP.off[1] - DROP.off[0]) * hash(2 * n + 1), co = Math.cos(off), si = Math.sin(off);
       n++; const x = co * d[0] + si * (Math.cos(ph) * e1[0] + Math.sin(ph) * e2[0]), y = co * d[1] + si * (Math.cos(ph) * e1[1] + Math.sin(ph) * e2[1]), z = co * d[2] + si * (Math.cos(ph) * e1[2] + Math.sin(ph) * e2[2]);
-      L.push({ x, y, z, a: 0, b: +w < 0.7 ? 1 : 0 }); while (L.length > DROP.max) L.shift(); return true;
+      const q = { x, y, z, a: 0, b: +w < 0.7 ? 1 : 0 }; if (g !== 1) q.g = g; if (sl !== 1) q.s = sl; L.push(q); while (L.length > DROP.max) L.shift(); return true;
     },
-    step(dt) { if (!(dt > 0) || !L.length) return; for (const q of L) q.a += dt; L = L.filter((q) => q.a < (q.b ? DROP.bad : DROP.ok).life); },
+    step(dt) { if (!(dt > 0) || !L.length) return; for (const q of L) q.a += dt; L = L.filter((q) => q.a < (q.b ? DROP.bad : DROP.ok).life * (q.s || 1)); },
     active() { return L.length > 0; },
-    at(x, y, z) { let h = 0; for (const q of L) { const c = q.x * x + q.y * y + q.z * z, th = Math.acos(c > 1 ? 1 : c < -1 ? -1 : c); h += dropH(q.b ? DROP.bad : DROP.ok, th, q.a); } return h; },
+    at(x, y, z) { let h = 0; for (const q of L) { const c = q.x * x + q.y * y + q.z * z, th = Math.acos(c > 1 ? 1 : c < -1 ? -1 : c); h += (q.g || 1) * dropH(q.b ? DROP.bad : DROP.ok, th / (q.s ? Math.sqrt(q.s) : 1), q.a / (q.s || 1)); } return h; },
     snapshot() { return { L: L.map((q) => ({ ...q })), n }; },
     restore(s) { L = s && s.L ? s.L.map((q) => ({ ...q })) : []; n = s && s.n ? s.n : 0; },
     reset() { L = []; n = 0; },
