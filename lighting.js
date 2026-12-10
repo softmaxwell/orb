@@ -7,6 +7,8 @@ export const DEFS = [
   { g: 'Light', k: 'keyEl', l: 'key elevation', min: -10, max: 89, step: 1, d: 41.16887 },
   { g: 'Light', k: 'key', l: 'key intensity', min: 0, max: 3, step: 0.01, d: 1 },
   { g: 'Light', k: 'amb', l: 'fill / ambient', min: 0, max: 3, step: 0.01, d: 1 },
+  { g: 'Light', k: 'keySurf', l: 'key on the surface', min: 0, max: 2, step: 0.01, d: 0.35 },   // 12-08: how much the key light lights the SKIN directly (before this the key / fill only reached the pixel through milkiness, 0 in the house look, so they did nothing); the cast shadow darkens exactly this term
+  { g: 'Light', k: 'shadow', l: 'cast shadow', min: 0, max: 1, step: 0.01, d: 0 },   // 12-08: crests shadow the troughs behind them (fluid-gpu.js JADE_FS march over the height field; render only)
   { g: 'Light', k: 'exposure', l: 'exposure', min: 0.3, max: 2.5, step: 0.01, d: 1 },
   { g: 'Reflection', k: 'env', l: 'environment strength', min: 0, max: 3, step: 0.01, d: 1 },
   { g: 'Reflection', k: 'soft', l: 'edge softness', min: 0.05, max: 8, step: 0.05, d: 1 },
@@ -30,13 +32,15 @@ export const DEFAULTS = Object.freeze(Object.fromEntries(DEFS.map((s) => [s.k, s
 // the old hard-coded values (kept here for the tests): the key light was uL = (-0.55, 0.65, 0.5); softbox edges .56/.50 (u) and .34/.29 (v); Fresnel exponent 5
 export const OLD = Object.freeze({ L: [-0.55, 0.65, 0.5], boxU: [0.56, 0.5], boxV: [0.34, 0.29], rimExp: 5 });
 // HOUSE: the owner's look from the lighting tool (chat 12-06, his Share settings verbatim) + ripple reflections on. What a viewer sees with no saved look and no ?look=; DEFAULTS stays the old constants (share codes are relative to it)
-export const HOUSE = Object.freeze({ ...DEFAULTS, keyAz: 128, keyEl: 41.16887, key: 1.44, amb: 0.68, exposure: 1.04, env: 0.65, soft: 6.65, box: 1.1, specSize: 1, specStr: 0, ripple: 1, rimExp: 8.4, rimStr: 1.03, absorb: 1.15, scatter: 0, sss: 1.1, pool: 0.59, glitter: 2.03, sparkle: 0.57, dots: 3, dotSize: 1.45 });
+export const HOUSE_1206 = Object.freeze({ ...DEFAULTS, keyAz: 128, keyEl: 41.16887, key: 1.44, amb: 0.68, exposure: 1.04, env: 0.65, soft: 6.65, box: 1.1, specSize: 1, specStr: 0, ripple: 1, rimExp: 8.4, rimStr: 1.03, absorb: 1.15, scatter: 0, sss: 1.1, pool: 0.59, glitter: 2.03, sparkle: 0.57, dots: 3, dotSize: 1.45 });
+// HOUSE (owner 12-09, look exploration rounds 1-12, 'go with the one the judge picked and update the orb everywhere'): base 6 of lab11/look.html (fine dots, raking key, satin, more contrast, solid body, cast shadow) + the softbox softened (soft 8): HOUSE_1206 + those values; the look page's rounds stay on HOUSE_1206
+export const HOUSE = Object.freeze({ ...HOUSE_1206, dotSize: 0.5, keyAz: 90, keyEl: 4, key: 3, amb: 0.1, exposure: 1.45, env: 0.9, soft: 8, specStr: 0.8, specSize: 1.6, rimStr: 0.5, sparkle: 0.2, glitter: 1, absorb: 2.4, scatter: 0.8, sss: 0.5, pool: 0.2, shadow: 1 });
 export const PRESETS = {
   Maxwell: { ...HOUSE },   // the owner's own look (his Share settings, 12-06): the default for every new viewer
   Original: { ...DEFAULTS },
   // crisp mirror-like softbox, clear body (less absorption + no milk) so the dots glitter inside, thin bright rim, a small hard highlight
-  'Wet gel': { keyAz: -47.72631, keyEl: 41.16887, key: 1.15, amb: 0.8, exposure: 1.05, env: 1.55, soft: 0.3, box: 0.9, specSize: 0.45, specStr: 2.2, ripple: 1.2, rimExp: 6.5, rimStr: 2.4, absorb: 0.55, scatter: 0.25, sss: 1.2, pool: 1.3, glitter: 2.2, sparkle: 0.8, dots: 2.2, dotSize: 1.6 },
-  Soft: { keyAz: -47.72631, keyEl: 41.16887, key: 0.9, amb: 1.25, exposure: 1, env: 0.6, soft: 4, box: 1.3, specSize: 1, specStr: 0, ripple: 0.6, rimExp: 3, rimStr: 0.7, absorb: 1.2, scatter: 1.6, sss: 1.2, pool: 0.8, glitter: 0.6, sparkle: 0, dots: 0.9, dotSize: 1 },
+  'Wet gel': { keySurf: 0.35, shadow: 0, keyAz: -47.72631, keyEl: 41.16887, key: 1.15, amb: 0.8, exposure: 1.05, env: 1.55, soft: 0.3, box: 0.9, specSize: 0.45, specStr: 2.2, ripple: 1.2, rimExp: 6.5, rimStr: 2.4, absorb: 0.55, scatter: 0.25, sss: 1.2, pool: 1.3, glitter: 2.2, sparkle: 0.8, dots: 2.2, dotSize: 1.6 },
+  Soft: { keySurf: 0.35, shadow: 0, keyAz: -47.72631, keyEl: 41.16887, key: 0.9, amb: 1.25, exposure: 1, env: 0.6, soft: 4, box: 1.3, specSize: 1, specStr: 0, ripple: 0.6, rimExp: 3, rimStr: 0.7, absorb: 1.2, scatter: 1.6, sss: 1.2, pool: 0.8, glitter: 0.6, sparkle: 0, dots: 0.9, dotSize: 1 },
 };
 export const LOOK = { ...DEFAULTS };   // the live values (one object, shared by the panel and fluid-gpu.js)
 export function setLook(o) { for (const s of DEFS) { const v = o && o[s.k]; LOOK[s.k] = typeof v === 'number' && isFinite(v) ? Math.min(s.max, Math.max(s.min, v)) : s.d; } return LOOK; }
@@ -48,7 +52,7 @@ export function decodeLook(str) { try { let t = String(str).replace(/-/g, '+').r
 export function keyDir(az, el) { const a = az * Math.PI / 180, e = el * Math.PI / 180; return [Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)]; }
 // the uniforms fluid-gpu.js uploads: L (key dir), A, B, C, D (vec4 each, for JADE_FS), S (vec4, for the dots)
 export function uniformsOf(k = LOOK) {
-  return { L: keyDir(k.keyAz, k.keyEl), A: [k.key, k.amb, k.absorb, k.scatter], B: [k.env, k.soft, k.box, k.rimStr], C: [k.rimExp, 300 / (k.specSize * k.specSize), k.specStr, k.sss], D: [k.pool, k.exposure, k.ripple, 0], S: [k.glitter, k.dots, k.sparkle, k.dotSize] };
+  return { L: keyDir(k.keyAz, k.keyEl), A: [k.key, k.amb, k.absorb, k.scatter], B: [k.env, k.soft, k.box, k.rimStr], C: [k.rimExp, 300 / (k.specSize * k.specSize), k.specStr, k.sss], D: [k.pool, k.exposure, k.ripple, k.shadow], S: [k.glitter, k.dots, k.sparkle, k.dotSize] };
 }
 // ---------------------------------------------------------------- browser panel
 export function initLighting(win = (typeof window !== 'undefined' ? window : null)) {
